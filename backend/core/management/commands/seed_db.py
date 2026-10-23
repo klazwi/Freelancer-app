@@ -8,7 +8,8 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from core.gus_service import GusBirService
-from core.models import Contractor, Expense, Invoice, InvoiceItem
+from core.invoice_service import issue_invoice, mark_paid
+from core.models import Contractor, Expense, Invoice, InvoiceItem, InvoiceSequence
 
 SEED_USERNAMES = ["user_a", "user_b"]
 
@@ -93,6 +94,8 @@ class Command(BaseCommand):
             Invoice.all_objects.filter(user__in=users).delete()
             Expense.all_objects.filter(user__in=users).delete()
             Contractor.all_objects.filter(user__in=users).delete()
+            # Po usunięciu wszystkich faktur numeracja startuje od nowa
+            InvoiceSequence.objects.filter(user__in=users).delete()
         self.stdout.write(self.style.WARNING("Usunięto dane użytkowników seeda."))
 
     def _seed_users(self):
@@ -143,29 +146,32 @@ class Command(BaseCommand):
 
         for n, (month, status, payment_method, items) in enumerate(INVOICE_TEMPLATES, start=1):
             issue_date = date(YEAR, month, 10)
-            invoice, created = Invoice.all_objects.get_or_create(
-                user=user,
-                invoice_number=f"FV/{YEAR}/{n}",
-                defaults={
-                    "contractor": contractors[(n - 1) % len(contractors)],
-                    "issue_date": issue_date,
-                    "sale_date": issue_date,
-                    "due_date": issue_date + timedelta(days=14),
-                    "payment_method": payment_method,
-                    "status": status,
-                },
-            )
-            if not created:
+            # Szkic nie ma numeru, więc idempotentność po dacie wystawienia (unikalnej we wzorach)
+            if Invoice.all_objects.filter(user=user, issue_date=issue_date).exists():
                 continue
-            for name, qty, unit, price, vat in items:
-                InvoiceItem.objects.create(
-                    invoice=invoice,
-                    name=name,
-                    quantity=Decimal(qty),
-                    unit=unit,
-                    unit_net_price=Decimal(price),
-                    vat_rate=vat,
+            with transaction.atomic():
+                invoice = Invoice.objects.create(
+                    user=user,
+                    contractor=contractors[(n - 1) % len(contractors)],
+                    issue_date=issue_date,
+                    sale_date=issue_date,
+                    due_date=issue_date + timedelta(days=14),
+                    payment_method=payment_method,
                 )
+                for name, qty, unit, price, vat in items:
+                    InvoiceItem.objects.create(
+                        invoice=invoice,
+                        name=name,
+                        quantity=Decimal(qty),
+                        unit=unit,
+                        unit_net_price=Decimal(price),
+                        vat_rate=vat,
+                    )
+                # Numer i status wyłącznie przez serwis (draft -> issued -> paid)
+                if status in ("issued", "paid"):
+                    invoice = issue_invoice(invoice)
+                if status == "paid":
+                    mark_paid(invoice)
 
     def _seed_expenses(self, user):
         contractors = list(Contractor.objects.filter(user=user).order_by("id"))

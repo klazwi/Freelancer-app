@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
+import { FileText, Banknote, CheckCircle2, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../api/client';
-import Navbar from '../components/Navbar';
+import { formatCurrency, formatDate } from '../utils/format';
+import Layout from '../components/Layout';
+import StatCard from '../components/StatCard';
+import StatusBadge from '../components/StatusBadge';
 import DataTable from '../components/DataTable';
 
 export default function InvoicesPage() {
@@ -8,15 +12,6 @@ export default function InvoicesPage() {
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  const columns = [
-    { key: 'invoice_number', label: 'Numer faktury' },
-    { key: 'issue_date', label: 'Data wystawienia' },
-    { key: 'due_date', label: 'Termin płatności' },
-    { key: 'contractor_name', label: 'Kontrahent' },
-    { key: 'status', label: 'Status' },
-    { key: 'total_gross', label: 'Kwota brutto' },
-  ];
 
   useEffect(() => {
     async function loadData() {
@@ -31,13 +26,13 @@ export default function InvoicesPage() {
           contractorMap[c.id] = c.name;
         });
 
-        const mappedRows = (invData.results || []).map((inv) => ({
+        const mapped = (invData.results || []).map((inv) => ({
           ...inv,
           contractor_name: contractorMap[inv.contractor] || `ID: ${inv.contractor}`,
         }));
 
-        setRows(mappedRows);
-        setCount(invData.count || 0);
+        setRows(mapped);
+        setCount(invData.count ?? mapped.length);
       } catch (err) {
         setError(err.message);
       } finally {
@@ -48,18 +43,71 @@ export default function InvoicesPage() {
     loadData();
   }, []);
 
+  const totalGross = rows.reduce((sum, r) => sum + Number(r.total_gross || 0), 0);
+  const paidGross = rows
+    .filter((r) => r.status === 'paid')
+    .reduce((sum, r) => sum + Number(r.total_gross || 0), 0);
+
+  const columns = [
+    { key: 'invoice_number', label: 'Numer faktury', mono: true },
+    { key: 'issue_date', label: 'Data wystawienia', render: (r) => formatDate(r.issue_date) },
+    { key: 'due_date', label: 'Termin płatności', render: (r) => formatDate(r.due_date) },
+    { key: 'contractor_name', label: 'Kontrahent' },
+    { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+    {
+      key: 'total_gross',
+      label: 'Kwota brutto',
+      align: 'right',
+      mono: true,
+      render: (r) => formatCurrency(r.total_gross),
+    },
+  ];
+
   return (
-    <div>
-      <Navbar />
-      <main className="container">
-        <div className="page-header">
+    <Layout>
+      <header className="page-header">
+        <div>
           <h1>Faktury</h1>
-          <span>Liczba rekordów: <strong>{count}</strong></span>
+          <p className="page-subtitle">Zestawienie wystawionych dokumentów sprzedaży</p>
         </div>
-        {loading && <p>Ładowanie danych...</p>}
-        {error && <div className="error-msg">{error}</div>}
-        {!loading && !error && <DataTable columns={columns} rows={rows} />}
-      </main>
-    </div>
+      </header>
+
+      {error ? (
+        <div className="alert-error">
+          <AlertCircle size={18} />
+          <span>Nie udało się pobrać danych: {error}</span>
+        </div>
+      ) : (
+        <>
+          <section className="stats-grid">
+            <StatCard
+              label="Liczba faktur"
+              value={loading ? '...' : count}
+              icon={FileText}
+              variant="blue"
+            />
+            <StatCard
+              label="Suma brutto (bieżąca strona)"
+              value={loading ? '...' : formatCurrency(totalGross)}
+              icon={Banknote}
+              variant="indigo"
+            />
+            <StatCard
+              label="Opłacone brutto"
+              value={loading ? '...' : formatCurrency(paidGross)}
+              icon={CheckCircle2}
+              variant="emerald"
+            />
+          </section>
+
+          <DataTable
+            columns={columns}
+            rows={rows}
+            loading={loading}
+            emptyMessage="Brak wystawionych faktur w bazie danych."
+          />
+        </>
+      )}
+    </Layout>
   );
 }

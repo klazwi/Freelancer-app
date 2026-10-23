@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { User, Lock, Wallet, AlertCircle } from 'lucide-react';
 import { login } from '../api/client';
 
 export default function LoginPage() {
@@ -25,32 +26,55 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="login-container">
-      <form className="login-form" onSubmit={handleSubmit}>
-        <h2>Logowanie do systemu</h2>
-        {error && <div className="error-msg">{error}</div>}
-        <div className="form-group">
-          <label htmlFor="username">Użytkownik</label>
-          <input
-            id="username"
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-          />
+    <div className="login-page">
+      <form className="login-card" onSubmit={handleSubmit}>
+        <div className="login-header">
+          <div className="login-logo">
+            <Wallet size={26} />
+          </div>
+          <h1>Panel Finansowy</h1>
+          <p>Zaloguj się do swojego konta</p>
         </div>
-        <div className="form-group">
+
+        {error && (
+          <div className="alert-error">
+            <AlertCircle size={18} />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="form-field">
+          <label htmlFor="username">Nazwa użytkownika</label>
+          <div className="input-with-icon">
+            <User size={18} className="input-icon" />
+            <input
+              id="username"
+              type="text"
+              placeholder="Wpisz login..."
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+            />
+          </div>
+        </div>
+
+        <div className="form-field">
           <label htmlFor="password">Hasło</label>
-          <input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
+          <div className="input-with-icon">
+            <Lock size={18} className="input-icon" />
+            <input
+              id="password"
+              type="password"
+              placeholder="Wpisz hasło..."
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
         </div>
-        <button type="submit" disabled={loading}>
-          {loading ? 'Logowanie...' : 'Zaloguj'}
+
+        <button type="submit" className="btn-primary" disabled={loading}>
+          {loading ? 'Weryfikacja...' : 'Zaloguj się'}
         </button>
       </form>
     </div>

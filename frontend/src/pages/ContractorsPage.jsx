@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { Users, AlertCircle } from 'lucide-react';
 import { apiFetch } from '../api/client';
-import Navbar from '../components/Navbar';
+import Layout from '../components/Layout';
+import StatCard from '../components/StatCard';
 import DataTable from '../components/DataTable';
 
 export default function ContractorsPage() {
@@ -9,20 +11,13 @@ export default function ContractorsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const columns = [
-    { key: 'name', label: 'Nazwa' },
-    { key: 'nip', label: 'NIP' },
-    { key: 'city', label: 'Miasto' },
-    { key: 'street', label: 'Ulica' },
-    { key: 'postal_code', label: 'Kod pocztowy' },
-  ];
-
   useEffect(() => {
     async function loadData() {
       try {
         const data = await apiFetch('/api/contractors/');
-        setRows(data.results || []);
-        setCount(data.count || 0);
+        const results = data.results || [];
+        setRows(results);
+        setCount(data.count ?? results.length);
       } catch (err) {
         setError(err.message);
       } finally {
@@ -33,18 +28,47 @@ export default function ContractorsPage() {
     loadData();
   }, []);
 
+  const columns = [
+    { key: 'name', label: 'Nazwa kontrahenta' },
+    { key: 'nip', label: 'NIP', mono: true },
+    { key: 'city', label: 'Miasto' },
+    { key: 'street', label: 'Ulica' },
+    { key: 'postal_code', label: 'Kod pocztowy', mono: true },
+  ];
+
   return (
-    <div>
-      <Navbar />
-      <main className="container">
-        <div className="page-header">
+    <Layout>
+      <header className="page-header">
+        <div>
           <h1>Kontrahenci</h1>
-          <span>Liczba rekordów: <strong>{count}</strong></span>
+          <p className="page-subtitle">Baza zapisanych firm i klientów</p>
         </div>
-        {loading && <p>Ładowanie danych...</p>}
-        {error && <div className="error-msg">{error}</div>}
-        {!loading && !error && <DataTable columns={columns} rows={rows} />}
-      </main>
-    </div>
+      </header>
+
+      {error ? (
+        <div className="alert-error">
+          <AlertCircle size={18} />
+          <span>Nie udało się pobrać listy kontrahentów: {error}</span>
+        </div>
+      ) : (
+        <>
+          <section className="stats-grid stats-grid-single">
+            <StatCard
+              label="Zarejestrowani kontrahenci"
+              value={loading ? '...' : count}
+              icon={Users}
+              variant="blue"
+            />
+          </section>
+
+          <DataTable
+            columns={columns}
+            rows={rows}
+            loading={loading}
+            emptyMessage="Brak zapisanych kontrahentów w bazie danych."
+          />
+        </>
+      )}
+    </Layout>
   );
 }

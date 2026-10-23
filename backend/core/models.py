@@ -54,6 +54,24 @@ class Contractor(SoftDeleteModel):
         return f"{self.name} (NIP: {self.nip})"
 
 
+class InvoiceSequence(models.Model):
+    # Licznik numeracji faktur per użytkownik i rok (blokowany przez select_for_update)
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="invoice_sequences")
+    year = models.PositiveSmallIntegerField()
+    last_number = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = "invoice_sequences"
+        verbose_name = "Sekwencja numeracji faktur"
+        verbose_name_plural = "Sekwencje numeracji faktur"
+        constraints = [
+            models.UniqueConstraint(fields=["user", "year"], name="unique_user_year_sequence")
+        ]
+
+    def __str__(self):
+        return f"{self.user} {self.year}: {self.last_number}"
+
+
 class Invoice(SoftDeleteModel):
     STATUS_CHOICES = [
         ("draft", "Szkic"),
@@ -70,7 +88,8 @@ class Invoice(SoftDeleteModel):
     contractor = models.ForeignKey(
         Contractor, on_delete=models.PROTECT, related_name="invoices"
     )
-    invoice_number = models.CharField(max_length=50, db_index=True)
+    # Numer nadawany dopiero przy wystawieniu (invoice_service.issue_invoice); szkic ma NULL
+    invoice_number = models.CharField(max_length=50, null=True, blank=True, db_index=True)
     issue_date = models.DateField(default=timezone.localdate)
     sale_date = models.DateField(default=timezone.localdate)
     due_date = models.DateField()
@@ -78,7 +97,7 @@ class Invoice(SoftDeleteModel):
         max_length=20, choices=PAYMENT_METHODS, default="transfer"
     )
     status = models.CharField(
-        max_length=20, choices=STATUS_CHOICES, default="issued", db_index=True
+        max_length=20, choices=STATUS_CHOICES, default="draft", db_index=True
     )
 
     # Migawka danych nabywcy z dnia wystawienia faktury (spójność historyczna)
@@ -108,18 +127,22 @@ class Invoice(SoftDeleteModel):
             )
         ]
 
+    def fill_buyer_snapshot(self):
+        # Migawka danych nabywcy z bieżących danych kontrahenta
+        c = Contractor.all_objects.filter(pk=self.contractor_id).first()
+        if c:
+            self.buyer_name_snapshot = c.name
+            self.buyer_nip_snapshot = c.nip
+            apt = f"/{c.apartment_number}" if c.apartment_number else ""
+            street_part = f"{c.street} {c.building_number}{apt}".strip()
+            self.buyer_address_snapshot = (
+                f"{street_part}, {c.postal_code} {c.city}".strip(", ")
+            )
+
     def save(self, *args, **kwargs):
         # Automatyczne wypełnienie migawki nabywcy przy pierwszym zapisie faktury
         if self.contractor_id and not self.buyer_name_snapshot:
-            c = Contractor.all_objects.filter(pk=self.contractor_id).first()
-            if c:
-                self.buyer_name_snapshot = c.name
-                self.buyer_nip_snapshot = c.nip
-                apt = f"/{c.apartment_number}" if c.apartment_number else ""
-                street_part = f"{c.street} {c.building_number}{apt}".strip()
-                self.buyer_address_snapshot = (
-                    f"{street_part}, {c.postal_code} {c.city}".strip(", ")
-                )
+            self.fill_buyer_snapshot()
         super().save(*args, **kwargs)
 
     def recalculate_totals(self):
@@ -134,7 +157,8 @@ class Invoice(SoftDeleteModel):
         self.save(update_fields=["total_net", "total_vat", "total_gross"])
 
     def __str__(self):
-        return f"{self.invoice_number} - {self.buyer_name_snapshot or self.contractor.name}"
+        number = self.invoice_number or "Szkic"
+        return f"{number} - {self.buyer_name_snapshot or self.contractor.name}"
 
 
 class InvoiceItem(models.Model):
