@@ -1,6 +1,6 @@
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
-// Współdzielona obietnica odświeżania tokenu (zapobiega wyścigom przy Promise.all)
+// Współdzielona obietnica odświeżania tokenu
 let refreshPromise = null;
 
 // Logowanie użytkownika i zapis tokenów JWT w localStorage
@@ -63,7 +63,7 @@ async function refreshAccessToken() {
   return refreshPromise;
 }
 
-// Bazowa funkcja komunikacji z API (obsługuje GET, POST, PATCH, DELETE i odświeżanie JWT)
+// Bazowa funkcja komunikacji z API obsługująca błędy walidacji DRF (400)
 export async function apiRequest(path, options = {}, retry = true) {
   const token = localStorage.getItem('access');
   const headers = {
@@ -79,22 +79,36 @@ export async function apiRequest(path, options = {}, retry = true) {
     window.location.href = '/login';
     throw new Error('Sesja wygasła');
   }
-  if (!res.ok) throw new Error(`Błąd HTTP: ${res.status}`);
+
+  if (!res.ok) {
+    let errorData = null;
+    try {
+      errorData = await res.json();
+    } catch {
+      // Brak ciała JSON w odpowiedzi błędu
+    }
+    const err = new Error(
+      errorData?.detail || `Błąd zapytania HTTP (${res.status})`
+    );
+    err.status = res.status;
+    err.fields = errorData || {};
+    throw err;
+  }
+
   if (res.status === 204) return null;
   return res.json();
 }
 
-// Krótkie funkcje pomocnicze dla poszczególnych metod HTTP
 export const apiFetch = (path) => apiRequest(path);
 
-export const apiPost = (path, body) =>
+export const apiPost = (path, body = {}) =>
   apiRequest(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 
-export const apiPatch = (path, body) =>
+export const apiPatch = (path, body = {}) =>
   apiRequest(path, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },

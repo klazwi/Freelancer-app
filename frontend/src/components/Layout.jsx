@@ -1,8 +1,15 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { FileText, Users, LogOut, Wallet } from 'lucide-react';
+import {
+  LayoutDashboard,
+  FileText,
+  Receipt,
+  Users,
+  LogOut,
+  Wallet,
+} from 'lucide-react';
 import { logout } from '../api/client';
 
-// Główny układ aplikacji z bocznym paskiem nawigacji (sidebar)
+// Główny układ aplikacji z bocznym paskiem nawigacji
 export default function Layout({ children }) {
   const navigate = useNavigate();
 
@@ -23,11 +30,25 @@ export default function Layout({ children }) {
 
         <nav className="sidebar-nav">
           <NavLink
+            to="/dashboard"
+            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+          >
+            <LayoutDashboard size={18} />
+            <span>Dashboard</span>
+          </NavLink>
+          <NavLink
             to="/invoices"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
           >
             <FileText size={18} />
             <span>Faktury</span>
+          </NavLink>
+          <NavLink
+            to="/expenses"
+            className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
+          >
+            <Receipt size={18} />
+            <span>Wydatki</span>
           </NavLink>
           <NavLink
             to="/contractors"

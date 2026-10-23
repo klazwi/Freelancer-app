@@ -1,8 +1,12 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import LoginPage from './pages/LoginPage';
+import DashboardPage from './pages/DashboardPage';
 import InvoicesPage from './pages/InvoicesPage';
+import InvoiceFormPage from './pages/InvoiceFormPage';
 import ContractorsPage from './pages/ContractorsPage';
+import ExpensesPage from './pages/ExpensesPage';
 
+// Komponent chroniący trasy wymagające zalogowania
 function PrivateRoute({ children }) {
   const token = localStorage.getItem('access');
   return token ? children : <Navigate to="/login" replace />;
@@ -13,10 +17,26 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route
+        path="/dashboard"
+        element={
+          <PrivateRoute>
+            <DashboardPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
         path="/invoices"
         element={
           <PrivateRoute>
             <InvoicesPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/invoices/new"
+        element={
+          <PrivateRoute>
+            <InvoiceFormPage />
           </PrivateRoute>
         }
       />
@@ -28,7 +48,15 @@ export default function App() {
           </PrivateRoute>
         }
       />
-      <Route path="*" element={<Navigate to="/invoices" replace />} />
+      <Route
+        path="/expenses"
+        element={
+          <PrivateRoute>
+            <ExpensesPage />
+          </PrivateRoute>
+        }
+      />
+      <Route path="*" element={<Navigate to="/dashboard" replace />} />
     </Routes>
   );
 }
