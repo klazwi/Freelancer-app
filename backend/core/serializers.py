@@ -4,9 +4,17 @@ from django.contrib.auth.models import User
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.utils import timezone
 from rest_framework import serializers
 
-from .models import Contractor, Invoice, InvoiceItem
+from .models import Contractor, Expense, Invoice, InvoiceItem
+
+
+def ensure_owned_by_request_user(obj, context, message):
+    request = context.get("request")
+    if request is None or obj.user_id != request.user.id:
+        raise serializers.ValidationError(message)
+    return obj
 
 
 class ContractorSerializer(serializers.ModelSerializer):
@@ -97,10 +105,9 @@ class InvoiceSerializer(serializers.ModelSerializer):
         ]
 
     def validate_contractor(self, contractor):
-        request = self.context.get("request")
-        if request is None or contractor.user_id != request.user.id:
-            raise serializers.ValidationError("Kontrahent nie należy do zalogowanego użytkownika.")
-        return contractor
+        return ensure_owned_by_request_user(
+            contractor, self.context, "Kontrahent nie należy do zalogowanego użytkownika."
+        )
 
     def validate(self, attrs):
         if self.instance is not None and self.instance.status != "draft":
@@ -133,6 +140,123 @@ class InvoiceSerializer(serializers.ModelSerializer):
     def _create_items(invoice, items):
         for item in items:
             InvoiceItem.objects.create(invoice=invoice, **item)
+
+
+class ExpenseSerializer(serializers.ModelSerializer):
+    contractor = serializers.PrimaryKeyRelatedField(
+        queryset=Contractor.objects.all(), allow_null=True, required=False
+    )
+    net_amount = serializers.DecimalField(
+        max_digits=12, decimal_places=2, min_value=Decimal("0.00")
+    )
+    category_label = serializers.CharField(source="get_category_display", read_only=True)
+
+    class Meta:
+        model = Expense
+        fields = [
+            "id",
+            "user",
+            "contractor",
+            "title",
+            "category",
+            "category_label",
+            "expense_date",
+            "net_amount",
+            "vat_rate",
+            "vat_amount",
+            "gross_amount",
+            "notes",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = ["id", "user", "vat_amount", "gross_amount", "created_at", "updated_at"]
+
+    def validate_contractor(self, contractor):
+        if contractor is None:
+            return None
+        return ensure_owned_by_request_user(
+            contractor, self.context, "Kontrahent nie należy do zalogowanego użytkownika."
+        )
+
+
+# --- Parametry zapytań i odpowiedzi endpointów raportowych --------------------------
+
+def _money(**kwargs):
+    return serializers.DecimalField(max_digits=14, decimal_places=2, **kwargs)
+
+
+class YearQuerySerializer(serializers.Serializer):
+    year = serializers.IntegerField(
+        min_value=2000, max_value=2100, default=lambda: timezone.localdate().year,
+        help_text="Rok raportu (domyślnie bieżący).",
+    )
+
+
+class TaxEstimateQuerySerializer(YearQuerySerializer):
+    month = serializers.IntegerField(
+        min_value=1, max_value=12, default=lambda: timezone.localdate().month,
+        help_text="Miesiąc 1–12 (domyślnie bieżący).",
+    )
+    form = serializers.ChoiceField(
+        choices=["liniowy", "ryczalt"], help_text="Forma opodatkowania."
+    )
+
+
+class CategoryTotalsSerializer(serializers.Serializer):
+    category = serializers.CharField()
+    label = serializers.CharField()
+    count = serializers.IntegerField()
+    net = _money()
+    vat = _money()
+    gross = _money()
+
+
+class ExpenseSummarySerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    net = _money()
+    vat = _money()
+    gross = _money()
+    by_category = CategoryTotalsSerializer(many=True)
+
+
+class MonthSummarySerializer(serializers.Serializer):
+    month = serializers.IntegerField()
+    revenue_net = _money()
+    costs_net = _money()
+    profit_net = _money()
+
+
+class YearTotalsSerializer(serializers.Serializer):
+    revenue_net = _money()
+    costs_net = _money()
+    profit_net = _money()
+    vat_due = _money(help_text="VAT należny z faktur wystawionych i opłaconych.")
+    vat_input = _money(help_text="VAT naliczony z wydatków.")
+    vat_balance = _money(help_text="VAT należny minus naliczony.")
+
+
+class DashboardSummarySerializer(serializers.Serializer):
+    year = serializers.IntegerField()
+    months = MonthSummarySerializer(many=True)
+    totals = YearTotalsSerializer()
+
+
+class TaxEstimateSerializer(serializers.Serializer):
+    year = serializers.IntegerField()
+    month = serializers.IntegerField()
+    form = serializers.CharField()
+    config_year = serializers.IntegerField()
+    revenue_net = _money()
+    costs_net = _money()
+    social_contributions = _money()
+    income = _money(allow_null=True, help_text="Dochód (tylko liniowy).")
+    health_contribution = _money(allow_null=True, help_text="null, gdy brak parametrów w tax_config.py.")
+    health_deduction = _money()
+    tax_base = _money()
+    tax_rate = serializers.DecimalField(max_digits=5, decimal_places=4)
+    tax = _money()
+    total_burden = _money(help_text="Podatek + składki społeczne + zdrowotna.")
+    warnings = serializers.ListField(child=serializers.CharField())
 
 
 class RegisterSerializer(serializers.ModelSerializer):

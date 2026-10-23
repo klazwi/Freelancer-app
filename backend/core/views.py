@@ -1,13 +1,42 @@
+from decimal import Decimal
+
 import requests
+from django.db.models import Count, DecimalField, Sum, Value
+from django.db.models.functions import Coalesce, TruncMonth
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from .gus_service import GusBirService
 from . import invoice_service
+from .filters import ExpenseFilter
+from .gus_service import GusBirService
 from .invoice_service import InvalidInvoiceTransition
-from .models import Contractor, Invoice
-from .serializers import ContractorSerializer, InvoiceSerializer, RegisterSerializer
+from .models import Contractor, Expense, Invoice
+from .serializers import (
+    ContractorSerializer,
+    DashboardSummarySerializer,
+    ExpenseSerializer,
+    ExpenseSummarySerializer,
+    InvoiceSerializer,
+    RegisterSerializer,
+    TaxEstimateQuerySerializer,
+    TaxEstimateSerializer,
+    YearQuerySerializer,
+)
+from .tax_service import estimate_tax
+
+ZERO = Decimal("0.00")
+# Faktury liczone jako przychód (szkice pomijane)
+REVENUE_STATUSES = ("issued", "paid")
+
+
+def money_sum(field):
+    # Sum zwraca NULL dla pustego zbioru – Coalesce zamienia go na 0.00
+    return Coalesce(Sum(field), Value(ZERO), output_field=DecimalField(max_digits=14, decimal_places=2))
 
 
 class RegisterView(generics.CreateAPIView):
@@ -18,6 +47,7 @@ class RegisterView(generics.CreateAPIView):
 
 
 class ContractorViewSet(viewsets.ModelViewSet):
+    queryset = Contractor.objects.none()  # model dla schematu OpenAPI; dane z get_queryset()
     serializer_class = ContractorSerializer
 
     def get_queryset(self):
@@ -44,6 +74,7 @@ class ContractorViewSet(viewsets.ModelViewSet):
 
 
 class InvoiceViewSet(viewsets.ModelViewSet):
+    queryset = Invoice.objects.none()
     serializer_class = InvoiceSerializer
 
     def get_queryset(self):
@@ -81,3 +112,139 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         except InvalidInvoiceTransition as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
         return Response(self.get_serializer(invoice).data)
+
+
+EXPENSE_FILTER_PARAMS = [
+    OpenApiParameter("date_from", OpenApiTypes.DATE, description="Data wydatku od (włącznie)."),
+    OpenApiParameter("date_to", OpenApiTypes.DATE, description="Data wydatku do (włącznie)."),
+    OpenApiParameter(
+        "category", OpenApiTypes.STR, enum=[c for c, _ in Expense.CATEGORY_CHOICES],
+        description="Kategoria wydatku.",
+    ),
+]
+
+
+class ExpenseViewSet(viewsets.ModelViewSet):
+    queryset = Expense.objects.none()
+    serializer_class = ExpenseSerializer
+    filterset_class = ExpenseFilter
+    ordering_fields = ["expense_date", "net_amount", "gross_amount"]
+    ordering = ["-expense_date", "-id"]
+
+    def get_queryset(self):
+        return Expense.objects.filter(user=self.request.user).select_related("contractor")
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+    @extend_schema(
+        summary="Podsumowanie wydatków",
+        description="Sumy netto/VAT/brutto i rozbicie po kategoriach dla wydatków spełniających filtry.",
+        parameters=EXPENSE_FILTER_PARAMS,
+        responses=ExpenseSummarySerializer,
+    )
+    @action(detail=False, methods=["get"], filter_backends=[])
+    def summary(self, request):
+        filterset = ExpenseFilter(request.query_params, queryset=self.get_queryset())
+        if not filterset.is_valid():
+            raise ValidationError(filterset.errors)
+        # order_by() usuwa domyślne sortowanie, które trafiłoby do GROUP BY
+        qs = filterset.qs.order_by()
+        totals = qs.aggregate(
+            count=Count("id"),
+            net=money_sum("net_amount"),
+            vat=money_sum("vat_amount"),
+            gross=money_sum("gross_amount"),
+        )
+        by_category = (
+            qs.values("category")
+            .annotate(
+                count=Count("id"),
+                net=money_sum("net_amount"),
+                vat=money_sum("vat_amount"),
+                gross=money_sum("gross_amount"),
+            )
+            .order_by("category")
+        )
+        labels = dict(Expense.CATEGORY_CHOICES)
+        data = {
+            **totals,
+            "by_category": [{**row, "label": labels.get(row["category"], row["category"])} for row in by_category],
+        }
+        return Response(ExpenseSummarySerializer(data).data)
+
+
+class DashboardSummaryView(APIView):
+    @extend_schema(
+        summary="Podsumowanie roku",
+        description=(
+            "Przychód netto (faktury wystawione i opłacone wg daty wystawienia), koszty netto "
+            "i zysk dla każdego miesiąca roku (miesiące bez danych = 0) oraz sumy roczne z saldem VAT."
+        ),
+        parameters=[YearQuerySerializer],
+        responses=DashboardSummarySerializer,
+    )
+    def get(self, request):
+        query = YearQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        year = query.validated_data["year"]
+
+        invoices = Invoice.objects.filter(
+            user=request.user, status__in=REVENUE_STATUSES, issue_date__year=year
+        )
+        expenses = Expense.objects.filter(user=request.user, expense_date__year=year)
+
+        revenue_by_month = {
+            row["month"].month: row["net"]
+            for row in invoices.annotate(month=TruncMonth("issue_date"))
+            .values("month").annotate(net=money_sum("total_net")).order_by("month")
+        }
+        costs_by_month = {
+            row["month"].month: row["net"]
+            for row in expenses.annotate(month=TruncMonth("expense_date"))
+            .values("month").annotate(net=money_sum("net_amount")).order_by("month")
+        }
+        months = []
+        for m in range(1, 13):
+            revenue = revenue_by_month.get(m, ZERO)
+            costs = costs_by_month.get(m, ZERO)
+            months.append({"month": m, "revenue_net": revenue, "costs_net": costs, "profit_net": revenue - costs})
+
+        inv_totals = invoices.aggregate(revenue_net=money_sum("total_net"), vat_due=money_sum("total_vat"))
+        exp_totals = expenses.aggregate(costs_net=money_sum("net_amount"), vat_input=money_sum("vat_amount"))
+        totals = {
+            **inv_totals,
+            **exp_totals,
+            "profit_net": inv_totals["revenue_net"] - exp_totals["costs_net"],
+            "vat_balance": inv_totals["vat_due"] - exp_totals["vat_input"],
+        }
+        return Response(DashboardSummarySerializer({"year": year, "months": months, "totals": totals}).data)
+
+
+class TaxEstimateView(APIView):
+    @extend_schema(
+        summary="Szacunek podatku i składek za miesiąc",
+        description=(
+            "Uproszczony szacunek na podstawie faktur wystawionych/opłaconych i wydatków z danego miesiąca. "
+            "Parametry pochodzą z core/tax_config.py; brakujące (TODO) są pomijane i zgłaszane w `warnings`."
+        ),
+        parameters=[TaxEstimateQuerySerializer],
+        responses=TaxEstimateSerializer,
+    )
+    def get(self, request):
+        query = TaxEstimateQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        year, month, form = (query.validated_data[k] for k in ("year", "month", "form"))
+
+        invoices = Invoice.objects.filter(
+            user=request.user, status__in=REVENUE_STATUSES, issue_date__year=year
+        )
+        revenue = invoices.filter(issue_date__month=month).aggregate(v=money_sum("total_net"))["v"]
+        ytd_revenue = invoices.filter(issue_date__month__lte=month).aggregate(v=money_sum("total_net"))["v"]
+        costs = Expense.objects.filter(
+            user=request.user, expense_date__year=year, expense_date__month=month
+        ).aggregate(v=money_sum("net_amount"))["v"]
+
+        result = estimate_tax(form, revenue, costs, ytd_revenue, year)
+        result.update(year=year, month=month, form=form)
+        return Response(TaxEstimateSerializer(result).data)

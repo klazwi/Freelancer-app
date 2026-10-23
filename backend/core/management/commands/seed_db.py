@@ -62,6 +62,18 @@ EXPENSE_TEMPLATES = [
     ("Licencja IDE – rok", "hardware_software", 6, "890.00", 23),
     ("Bilet kolejowy na spotkanie z klientem", "transport", 7, "120.00", 8),
     ("Książka branżowa", "other", 8, "79.00", 5),
+    ("Hosting VPS – kwartał", "cloud_hosting", 5, "360.00", 23),
+    ("Hosting VPS – kwartał", "cloud_hosting", 8, "360.00", 23),
+    ("Hosting VPS – kwartał", "cloud_hosting", 11, "360.00", 23),
+    ("Biuro rachunkowe", "accounting", 6, "400.00", 23),
+    ("Biuro rachunkowe", "accounting", 9, "400.00", 23),
+    ("Biuro rachunkowe", "accounting", 12, "400.00", 23),
+    ("Monitor 27\"", "hardware_software", 3, "1190.00", 23),
+    ("Paliwo", "transport", 2, "285.40", 23),
+    ("Paliwo", "transport", 10, "298.75", 23),
+    ("Coworking – miesiąc", "office", 4, "650.00", 23),
+    ("Szkolenie online", "other", 9, "499.00", 23),
+    ("Telefon i internet", "office", 10, "120.00", 23),
 ]
 
 

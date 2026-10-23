@@ -1,14 +1,17 @@
 import threading
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APIClient
 
-from .invoice_service import issue_invoice
-from .models import Contractor, Invoice, InvoiceItem
+from . import tax_config
+from .invoice_service import issue_invoice, mark_paid
+from .models import Contractor, Expense, Invoice, InvoiceItem
+from .tax_service import estimate_tax
 
 
 def make_contractor(user, nip="5261040828"):
@@ -18,10 +21,10 @@ def make_contractor(user, nip="5261040828"):
     )
 
 
-def make_draft(user, contractor, items=(("Usługa", "1", "100.00", 23),)):
+def make_draft(user, contractor, items=(("Usługa", "1", "100.00", 23),), issue_date=date(2026, 3, 1)):
     invoice = Invoice.objects.create(
-        user=user, contractor=contractor, issue_date=date(2026, 3, 1),
-        sale_date=date(2026, 3, 1), due_date=date(2026, 3, 15),
+        user=user, contractor=contractor, issue_date=issue_date,
+        sale_date=issue_date, due_date=issue_date + timedelta(days=14),
     )
     for name, qty, price, vat in items:
         InvoiceItem.objects.create(
@@ -247,3 +250,243 @@ class RegisterTests(TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertIn("password", res.data)
         self.assertFalse(User.objects.filter(username="nowy").exists())
+
+
+def make_expense(user, title, category, expense_date, net, vat):
+    return Expense.objects.create(
+        user=user, title=title, category=category, expense_date=expense_date,
+        net_amount=Decimal(net), vat_rate=vat,
+    )
+
+
+class ReportingTestCase(TestCase):
+    """
+    Znany zestaw danych użytkownika A (2026):
+      przychód: I – 1000.00 netto (VAT 230.00, issued), II – 500.00 (VAT 40.00, paid),
+                II – 300.00 szkic (pomijany), 2025-03 – 700.00 (inny rok)
+      koszty:   I – 200.00 @23% (46.00) + 100.00 @8% (8.00), II – 50.00 @0%,
+                2025-12-31 – 999.00, II – 400.00 usunięty miękko (pomijany)
+    Użytkownik B: I – przychód 9000.00, koszt 5000.00 (nie może trafić do raportów A).
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user_a = User.objects.create_user("a")
+        cls.user_b = User.objects.create_user("b")
+        cls.contractor_a = make_contractor(cls.user_a)
+        cls.contractor_b = make_contractor(cls.user_b, nip="7740001454")
+
+        issue_invoice(make_draft(cls.user_a, cls.contractor_a, (("A", "1", "1000.00", 23),), date(2026, 1, 15)))
+        mark_paid(issue_invoice(
+            make_draft(cls.user_a, cls.contractor_a, (("B", "1", "500.00", 8),), date(2026, 2, 10))
+        ))
+        make_draft(cls.user_a, cls.contractor_a, (("C", "1", "300.00", 23),), date(2026, 2, 20))
+        issue_invoice(make_draft(cls.user_a, cls.contractor_a, (("D", "1", "700.00", 23),), date(2025, 3, 5)))
+        issue_invoice(make_draft(cls.user_b, cls.contractor_b, (("X", "1", "9000.00", 23),), date(2026, 1, 10)))
+
+        cls.hosting = make_expense(cls.user_a, "Hosting", "cloud_hosting", date(2026, 1, 20), "200.00", 23)
+        make_expense(cls.user_a, "Biuro", "office", date(2026, 1, 25), "100.00", 8)
+        make_expense(cls.user_a, "Hosting 2", "cloud_hosting", date(2026, 2, 5), "50.00", 0)
+        make_expense(cls.user_a, "Stary", "other", date(2025, 12, 31), "999.00", 23)
+        make_expense(cls.user_a, "Usunięty", "office", date(2026, 2, 6), "400.00", 23).delete()
+        cls.expense_b = make_expense(cls.user_b, "Koszt B", "office", date(2026, 1, 15), "5000.00", 23)
+
+    def setUp(self):
+        self.client_a = APIClient()
+        self.client_a.force_authenticate(self.user_a)
+        self.client_b = APIClient()
+        self.client_b.force_authenticate(self.user_b)
+
+
+class ExpenseApiTests(ReportingTestCase):
+    def summary(self, query=""):
+        res = self.client_a.get(f"/api/expenses/summary/{query}")
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data
+
+    def test_summary_for_date_range_with_category_breakdown(self):
+        data = self.summary("?date_from=2026-01-01&date_to=2026-01-31")
+        self.assertEqual((data["count"], data["net"], data["vat"], data["gross"]), (2, "300.00", "54.00", "354.00"))
+        self.assertEqual(data["by_category"], [
+            {"category": "cloud_hosting", "label": "Serwery i chmura", "count": 1,
+             "net": "200.00", "vat": "46.00", "gross": "246.00"},
+            {"category": "office", "label": "Biuro i eksploatacja", "count": 1,
+             "net": "100.00", "vat": "8.00", "gross": "108.00"},
+        ])
+
+    def test_date_bounds_are_inclusive(self):
+        data = self.summary("?date_from=2026-01-20&date_to=2026-01-20")
+        self.assertEqual((data["count"], data["net"]), (1, "200.00"))
+
+    def test_summary_without_filters_skips_deleted_and_other_users(self):
+        data = self.summary()
+        self.assertEqual((data["count"], data["net"]), (4, "1349.00"))
+
+    def test_summary_category_filter(self):
+        data = self.summary("?category=cloud_hosting")
+        self.assertEqual((data["count"], data["net"]), (2, "250.00"))
+
+    def test_summary_empty_range_returns_zeros(self):
+        data = self.summary("?date_from=2027-01-01")
+        self.assertEqual((data["count"], data["net"], data["gross"], data["by_category"]), (0, "0.00", "0.00", []))
+
+    def test_summary_invalid_filter_is_400(self):
+        self.assertEqual(self.client_a.get("/api/expenses/summary/?category=xyz").status_code, 400)
+        self.assertEqual(self.client_a.get("/api/expenses/summary/?date_from=jutro").status_code, 400)
+
+    def test_list_filtering_and_ordering_by_amount(self):
+        res = self.client_a.get("/api/expenses/?date_from=2026-01-01&ordering=net_amount")
+        self.assertEqual(res.data["count"], 3)
+        self.assertEqual([e["title"] for e in res.data["results"]], ["Hosting 2", "Biuro", "Hosting"])
+        res = self.client_a.get("/api/expenses/?date_from=2026-01-01&ordering=-expense_date")
+        self.assertEqual([e["title"] for e in res.data["results"]], ["Hosting 2", "Biuro", "Hosting"])
+
+    def test_user_isolation(self):
+        self.assertEqual(self.client_b.get(f"/api/expenses/{self.hosting.pk}/").status_code, 404)
+        self.assertEqual(self.client_a.get(f"/api/expenses/{self.expense_b.pk}/").status_code, 404)
+        res = self.client_b.get("/api/expenses/summary/")
+        self.assertEqual((res.data["count"], res.data["net"]), (1, "5000.00"))
+
+    def test_create_sets_user_and_computes_vat(self):
+        res = self.client_a.post("/api/expenses/", {
+            "title": "Nowy", "category": "office", "expense_date": "2026-03-01",
+            "net_amount": "100.00", "vat_rate": 23, "contractor": self.contractor_a.pk,
+        }, format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual((res.data["user"], res.data["vat_amount"], res.data["gross_amount"]),
+                         (self.user_a.pk, "23.00", "123.00"))
+
+    def test_contractor_is_optional_but_must_belong_to_user(self):
+        payload = {"title": "Bez", "category": "other", "expense_date": "2026-03-01",
+                   "net_amount": "10.00", "vat_rate": 0}
+        self.assertEqual(self.client_a.post("/api/expenses/", {**payload, "contractor": None}, format="json").status_code, 201)
+        res = self.client_a.post("/api/expenses/", {**payload, "contractor": self.contractor_b.pk}, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("contractor", res.data)
+
+
+class DashboardSummaryTests(ReportingTestCase):
+    def get(self, client, year):
+        res = client.get(f"/api/dashboard/summary/?year={year}")
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data
+
+    def test_monthly_values_and_year_totals(self):
+        data = self.get(self.client_a, 2026)
+        months = data["months"]
+        self.assertEqual([m["month"] for m in months], list(range(1, 13)))
+        self.assertEqual(months[0], {"month": 1, "revenue_net": "1000.00", "costs_net": "300.00", "profit_net": "700.00"})
+        self.assertEqual(months[1], {"month": 2, "revenue_net": "500.00", "costs_net": "50.00", "profit_net": "450.00"})
+        self.assertEqual(data["totals"], {
+            "revenue_net": "1500.00", "costs_net": "350.00", "profit_net": "1150.00",
+            "vat_due": "270.00", "vat_input": "54.00", "vat_balance": "216.00",
+        })
+
+    def test_months_without_data_are_zero(self):
+        months = self.get(self.client_a, 2026)["months"]
+        for m in months[2:]:
+            self.assertEqual((m["revenue_net"], m["costs_net"], m["profit_net"]), ("0.00", "0.00", "0.00"), m["month"])
+
+    def test_year_filter_and_negative_profit(self):
+        data = self.get(self.client_a, 2025)
+        self.assertEqual(data["months"][2]["revenue_net"], "700.00")
+        self.assertEqual(data["months"][11]["costs_net"], "999.00")
+        self.assertEqual(data["totals"]["profit_net"], "-299.00")
+
+    def test_empty_year(self):
+        data = self.get(self.client_a, 2030)
+        self.assertTrue(all(m["revenue_net"] == "0.00" and m["costs_net"] == "0.00" for m in data["months"]))
+        self.assertEqual(data["totals"]["vat_balance"], "0.00")
+
+    def test_user_isolation(self):
+        data = self.get(self.client_b, 2026)
+        self.assertEqual((data["months"][0]["revenue_net"], data["months"][0]["costs_net"]), ("9000.00", "5000.00"))
+        self.assertEqual(data["totals"]["revenue_net"], "9000.00")
+
+    def test_invalid_year_is_400(self):
+        self.assertEqual(self.client_a.get("/api/dashboard/summary/?year=abc").status_code, 400)
+        self.assertEqual(self.client_a.get("/api/dashboard/summary/?year=1999").status_code, 400)
+
+
+EMPTY_TAX_CONFIG = dict(
+    ZUS_SOCIAL_MONTHLY=None, HEALTH_MIN_MONTHLY_LINIOWY=None,
+    HEALTH_DEDUCTION_LIMIT_LINIOWY_YEARLY=None, RYCZALT_AVERAGE_WAGE=None,
+    PIT_LINIOWY_RATE=Decimal("0.19"), RYCZALT_RATE=Decimal("0.12"), TAX_CONFIG_YEAR=2026,
+)
+FULL_TAX_CONFIG = dict(
+    EMPTY_TAX_CONFIG, ZUS_SOCIAL_MONTHLY=Decimal("100.00"), HEALTH_MIN_MONTHLY_LINIOWY=Decimal("400.00"),
+    HEALTH_DEDUCTION_LIMIT_LINIOWY_YEARLY=Decimal("12000.00"), RYCZALT_AVERAGE_WAGE=Decimal("8000.00"),
+)
+
+
+class TaxEstimateApiTests(ReportingTestCase):
+    def get(self, query):
+        res = self.client_a.get(f"/api/dashboard/tax-estimate/{query}")
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data
+
+    @mock.patch.multiple(tax_config, **EMPTY_TAX_CONFIG)
+    def test_liniowy_with_missing_config_warns_instead_of_guessing(self):
+        data = self.get("?year=2026&month=1&form=liniowy")
+        self.assertEqual(
+            (data["revenue_net"], data["costs_net"], data["income"], data["health_contribution"],
+             data["health_deduction"], data["tax_base"], data["tax"], data["total_burden"]),
+            ("1000.00", "300.00", "700.00", "34.30", "0.00", "700.00", "133.00", "167.30"),
+        )
+        self.assertEqual(len(data["warnings"]), 3)
+
+    @mock.patch.multiple(tax_config, **FULL_TAX_CONFIG)
+    def test_liniowy_with_full_config(self):
+        data = self.get("?year=2026&month=1&form=liniowy")
+        # dochód 1000-300-100=600; zdrowotna max(29.40, 400)=400; odliczenie min(400, 12000/12)=400
+        self.assertEqual(
+            (data["income"], data["health_contribution"], data["health_deduction"],
+             data["tax_base"], data["tax"], data["total_burden"], data["warnings"]),
+            ("600.00", "400.00", "400.00", "200.00", "38.00", "538.00", []),
+        )
+
+    @mock.patch.multiple(tax_config, **FULL_TAX_CONFIG)
+    def test_ryczalt_with_full_config(self):
+        data = self.get("?year=2026&month=1&form=ryczalt")
+        # zdrowotna 8000×0.6×9%=432; odliczenie 50%=216; podstawa 1000-100-216=684; podatek 12% → 82
+        self.assertEqual(
+            (data["income"], data["health_contribution"], data["health_deduction"],
+             data["tax_base"], data["tax_rate"], data["tax"], data["total_burden"]),
+            (None, "432.00", "216.00", "684.00", "0.1200", "82.00", "614.00"),
+        )
+
+    @mock.patch.multiple(tax_config, **EMPTY_TAX_CONFIG)
+    def test_ryczalt_without_average_wage_returns_null_health(self):
+        data = self.get("?year=2026&month=2&form=ryczalt")
+        self.assertIsNone(data["health_contribution"])
+        self.assertEqual((data["revenue_net"], data["tax_base"], data["tax"]), ("500.00", "500.00", "60.00"))
+
+    @mock.patch.multiple(tax_config, **EMPTY_TAX_CONFIG)
+    def test_month_without_data_and_draft_ignored(self):
+        data = self.get("?year=2026&month=3&form=liniowy")
+        self.assertEqual((data["revenue_net"], data["tax"]), ("0.00", "0.00"))
+
+    def test_invalid_params_are_400(self):
+        for query in ("?year=2026&month=1", "?year=2026&month=13&form=liniowy", "?form=skala"):
+            self.assertEqual(self.client_a.get(f"/api/dashboard/tax-estimate/{query}").status_code, 400, query)
+
+
+class TaxServiceTests(TestCase):
+    @mock.patch.multiple(tax_config, **EMPTY_TAX_CONFIG)
+    def test_base_and_tax_round_half_up_to_full_zloty(self):
+        r = estimate_tax("liniowy", Decimal("50.00"), Decimal("0.00"), Decimal("50.00"), 2026)
+        self.assertEqual((r["tax_base"], r["tax"]), (Decimal("50"), Decimal("10")))  # 9.50 → 10
+        r = estimate_tax("liniowy", Decimal("100.50"), Decimal("0.00"), Decimal("100.50"), 2026)
+        self.assertEqual((r["tax_base"], r["tax"]), (Decimal("101"), Decimal("19")))  # 19.19 → 19
+
+    @mock.patch.multiple(tax_config, **FULL_TAX_CONFIG)
+    def test_ryczalt_health_tier_follows_year_to_date_revenue(self):
+        cases = {"60000.00": "432.00", "60000.01": "720.00", "300000.00": "720.00", "300000.01": "1296.00"}
+        for ytd, health in cases.items():
+            r = estimate_tax("ryczalt", Decimal("1000.00"), Decimal("0.00"), Decimal(ytd), 2026)
+            self.assertEqual(r["health_contribution"], Decimal(health), ytd)
+
+    @mock.patch.multiple(tax_config, **EMPTY_TAX_CONFIG)
+    def test_warns_when_config_year_differs(self):
+        r = estimate_tax("liniowy", Decimal("0"), Decimal("0"), Decimal("0"), 2025)
+        self.assertTrue(any("2026" in w for w in r["warnings"]))

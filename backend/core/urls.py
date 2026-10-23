@@ -1,9 +1,21 @@
+from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from .views import ContractorViewSet, InvoiceViewSet
+from .views import (
+    ContractorViewSet,
+    DashboardSummaryView,
+    ExpenseViewSet,
+    InvoiceViewSet,
+    TaxEstimateView,
+)
 
 router = DefaultRouter()
 router.register("contractors", ContractorViewSet, basename="contractor")
 router.register("invoices", InvoiceViewSet, basename="invoice")
+router.register("expenses", ExpenseViewSet, basename="expense")
 
-urlpatterns = router.urls
+urlpatterns = [
+    path("dashboard/summary/", DashboardSummaryView.as_view(), name="dashboard-summary"),
+    path("dashboard/tax-estimate/", TaxEstimateView.as_view(), name="dashboard-tax-estimate"),
+    *router.urls,
+]
