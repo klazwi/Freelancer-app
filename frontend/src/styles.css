@@ -42,6 +42,11 @@ body {
   flex-direction: column;
   padding: 1.5rem 1rem;
   flex-shrink: 0;
+  /* Pasek zawsze na wysokość okna – "O mnie" i "Wyloguj" widoczne bez przewijania strony */
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
 }
 
 .sidebar-brand {
@@ -775,7 +780,7 @@ input:focus, select:focus {
 
 @media (max-width: 768px) {
   .app-shell { flex-direction: column; }
-  .sidebar { width: 100%; flex-direction: row; justify-content: space-between; padding: 0.75rem 1rem; }
+  .sidebar { width: 100%; height: auto; position: static; flex-direction: row; justify-content: space-between; padding: 0.75rem 1rem; }
   .sidebar-brand { border-bottom: none; margin-bottom: 0; padding: 0; }
   .sidebar-nav { flex-direction: row; flex: initial; overflow-x: auto; }
   .sidebar-about { display: none; }
