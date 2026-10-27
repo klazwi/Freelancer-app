@@ -6,6 +6,18 @@ import Layout from '../components/Layout';
 import StatCard from '../components/StatCard';
 import DataTable from '../components/DataTable';
 
+// Wartości zgodne z Expense.CATEGORY_CHOICES
+const EXPENSE_CATEGORIES = [
+  { value: 'hardware_software', label: 'Sprzęt i oprogramowanie' },
+  { value: 'cloud_hosting', label: 'Serwery i chmura' },
+  { value: 'accounting', label: 'Księgowość i prawo' },
+  { value: 'office', label: 'Biuro i eksploatacja' },
+  { value: 'transport', label: 'Transport i paliwo' },
+  { value: 'other', label: 'Inne wydatki' },
+];
+
+const EMPTY_FORM = { title: '', category: 'hardware_software', net_amount: '', vat_rate: 23 };
+
 export default function ExpensesPage() {
   const today = new Date().toISOString().slice(0, 10);
 
@@ -15,12 +27,7 @@ export default function ExpensesPage() {
   const [error, setError] = useState('');
 
   const [filters, setFilters] = useState({ date_from: '', date_to: '', category: '' });
-  const [form, setForm] = useState({
-    title: '',
-    category: 'software',
-    expense_date: today,
-    amount_gross: '',
-  });
+  const [form, setForm] = useState({ ...EMPTY_FORM, expense_date: today });
   const [fieldErrors, setFieldErrors] = useState({});
 
   async function loadExpenses() {
@@ -38,10 +45,8 @@ export default function ExpensesPage() {
         apiFetch(`/api/expenses/summary/${query}`),
       ]);
 
-      setRows(listData.results || listData || []);
-      setSummaryTotal(
-        sumData?.total_gross ?? sumData?.total ?? sumData?.amount ?? 0
-      );
+      setRows(listData.results || []);
+      setSummaryTotal(sumData?.gross ?? 0);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -60,14 +65,12 @@ export default function ExpensesPage() {
     try {
       await apiPost('/api/expenses/', {
         title: form.title,
-        description: form.title,
         category: form.category,
         expense_date: form.expense_date,
-        date: form.expense_date,
-        amount_gross: String(form.amount_gross),
-        amount: String(form.amount_gross),
+        net_amount: String(form.net_amount),
+        vat_rate: Number(form.vat_rate),
       });
-      setForm({ title: '', category: 'software', expense_date: today, amount_gross: '' });
+      setForm({ ...EMPTY_FORM, expense_date: today });
       await loadExpenses();
     } catch (err) {
       if (err.status === 400) setFieldErrors(err.fields);
@@ -76,23 +79,23 @@ export default function ExpensesPage() {
   };
 
   const columns = [
+    { key: 'title', label: 'Opis wydatku' },
+    { key: 'category', label: 'Kategoria', render: (r) => r.category_label || r.category },
+    { key: 'expense_date', label: 'Data poniesienia', render: (r) => formatDate(r.expense_date) },
     {
-      key: 'title',
-      label: 'Opis wydatku',
-      render: (r) => r.title || r.description || r.name || '—',
-    },
-    { key: 'category', label: 'Kategoria' },
-    {
-      key: 'expense_date',
-      label: 'Data poniesienia',
-      render: (r) => formatDate(r.expense_date || r.date),
-    },
-    {
-      key: 'amount_gross',
-      label: 'Kwota',
+      key: 'net_amount',
+      label: 'Netto',
       align: 'right',
       mono: true,
-      render: (r) => formatCurrency(r.amount_gross ?? r.total_gross ?? r.amount),
+      render: (r) => formatCurrency(r.net_amount),
+    },
+    { key: 'vat_rate', label: 'VAT', align: 'right', render: (r) => `${r.vat_rate}%` },
+    {
+      key: 'gross_amount',
+      label: 'Brutto',
+      align: 'right',
+      mono: true,
+      render: (r) => formatCurrency(r.gross_amount),
     },
   ];
 
@@ -118,7 +121,7 @@ export default function ExpensesPage() {
           variant="blue"
         />
         <StatCard
-          label="Suma kosztów (/expenses/summary/)"
+          label="Suma kosztów brutto"
           value={loading ? '...' : formatCurrency(summaryTotal)}
           icon={Banknote}
           variant="indigo"
@@ -127,7 +130,7 @@ export default function ExpensesPage() {
 
       <form className="panel-card" onSubmit={handleAddExpense}>
         <h2>Dodaj nowy wydatek</h2>
-        <div className="form-grid-4">
+        <div className="form-grid-3">
           <div className="form-field">
             <label>Tytuł / opis</label>
             <input
@@ -136,10 +139,8 @@ export default function ExpensesPage() {
               onChange={(e) => setForm({ ...form, title: e.target.value })}
               required
             />
-            {(getFieldError(fieldErrors, 'title') || getFieldError(fieldErrors, 'description')) && (
-              <small className="field-error">
-                {getFieldError(fieldErrors, 'title') || getFieldError(fieldErrors, 'description')}
-              </small>
+            {getFieldError(fieldErrors, 'title') && (
+              <small className="field-error">{getFieldError(fieldErrors, 'title')}</small>
             )}
           </div>
 
@@ -149,10 +150,9 @@ export default function ExpensesPage() {
               value={form.category}
               onChange={(e) => setForm({ ...form, category: e.target.value })}
             >
-              <option value="software">Oprogramowanie i chmura</option>
-              <option value="hardware">Sprzęt IT</option>
-              <option value="office">Biuro i eksploatacja</option>
-              <option value="other">Inne koszty</option>
+              {EXPENSE_CATEGORIES.map((c) => (
+                <option key={c.value} value={c.value}>{c.label}</option>
+              ))}
             </select>
             {getFieldError(fieldErrors, 'category') && (
               <small className="field-error">{getFieldError(fieldErrors, 'category')}</small>
@@ -167,29 +167,42 @@ export default function ExpensesPage() {
               onChange={(e) => setForm({ ...form, expense_date: e.target.value })}
               required
             />
-            {(getFieldError(fieldErrors, 'expense_date') || getFieldError(fieldErrors, 'date')) && (
-              <small className="field-error">
-                {getFieldError(fieldErrors, 'expense_date') || getFieldError(fieldErrors, 'date')}
-              </small>
+            {getFieldError(fieldErrors, 'expense_date') && (
+              <small className="field-error">{getFieldError(fieldErrors, 'expense_date')}</small>
             )}
           </div>
 
           <div className="form-field">
-            <label>Kwota brutto (PLN)</label>
+            <label>Kwota netto (PLN)</label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={form.net_amount}
+              onChange={(e) => setForm({ ...form, net_amount: e.target.value })}
+              required
+            />
+            {getFieldError(fieldErrors, 'net_amount') && (
+              <small className="field-error">{getFieldError(fieldErrors, 'net_amount')}</small>
+            )}
+          </div>
+
+          <div className="form-field">
+            <label>Stawka VAT</label>
             <div className="input-group-inline">
-              <input
-                type="number"
-                step="0.01"
-                value={form.amount_gross}
-                onChange={(e) => setForm({ ...form, amount_gross: e.target.value })}
-                required
-              />
+              <select
+                value={form.vat_rate}
+                onChange={(e) => setForm({ ...form, vat_rate: Number(e.target.value) })}
+              >
+                <option value={23}>23%</option>
+                <option value={8}>8%</option>
+                <option value={5}>5%</option>
+                <option value={0}>0%</option>
+              </select>
               <button type="submit" className="btn-inline-primary">Dodaj</button>
             </div>
-            {(getFieldError(fieldErrors, 'amount_gross') || getFieldError(fieldErrors, 'amount')) && (
-              <small className="field-error">
-                {getFieldError(fieldErrors, 'amount_gross') || getFieldError(fieldErrors, 'amount')}
-              </small>
+            {getFieldError(fieldErrors, 'vat_rate') && (
+              <small className="field-error">{getFieldError(fieldErrors, 'vat_rate')}</small>
             )}
           </div>
         </div>
@@ -219,10 +232,9 @@ export default function ExpensesPage() {
             onChange={(e) => setFilters({ ...filters, category: e.target.value })}
           >
             <option value="">Wszystkie kategorie</option>
-            <option value="software">Oprogramowanie i chmura</option>
-            <option value="hardware">Sprzęt IT</option>
-            <option value="office">Biuro i eksploatacja</option>
-            <option value="other">Inne koszty</option>
+            {EXPENSE_CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>{c.label}</option>
+            ))}
           </select>
         </div>
       </section>

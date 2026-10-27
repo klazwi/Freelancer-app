@@ -37,6 +37,9 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      # Środowisko deweloperskie: runserver serwuje pliki statyczne (CSS panelu admina) tylko przy DEBUG
+      DEBUG: "True"
     volumes:
       - ./backend:/app
     ports:

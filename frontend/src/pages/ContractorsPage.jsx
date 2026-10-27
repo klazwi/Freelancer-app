@@ -6,7 +6,23 @@ import Layout from '../components/Layout';
 import StatCard from '../components/StatCard';
 import DataTable from '../components/DataTable';
 
-const EMPTY_FORM = { name: '', nip: '', street: '', postal_code: '', city: '' };
+// Pola zgodne z ContractorSerializer
+const EMPTY_FORM = {
+  name: '',
+  nip: '',
+  regon: '',
+  street: '',
+  building_number: '',
+  apartment_number: '',
+  postal_code: '',
+  city: '',
+  province: '',
+};
+
+const formatStreet = (r) => {
+  const apt = r.apartment_number ? `/${r.apartment_number}` : '';
+  return `${r.street || ''} ${r.building_number || ''}${apt}`.trim() || '—';
+};
 
 export default function ContractorsPage() {
   const [rows, setRows] = useState([]);
@@ -47,13 +63,14 @@ export default function ContractorsPage() {
       const data = await apiFetch(
         `/api/contractors/gus-lookup/?nip=${encodeURIComponent(form.nip)}`
       );
-      setForm((prev) => ({
-        ...prev,
-        name: data.name || prev.name,
-        street: data.street || prev.street,
-        postal_code: data.postal_code || prev.postal_code,
-        city: data.city || prev.city,
-      }));
+      // Nadpisujemy tylko pola, które GUS faktycznie zwrócił
+      setForm((prev) => {
+        const next = { ...prev };
+        Object.keys(EMPTY_FORM).forEach((key) => {
+          if (data[key]) next[key] = data[key];
+        });
+        return next;
+      });
     } catch (err) {
       if (err.status === 400) setFieldErrors(err.fields);
       else setError(err.message);
@@ -84,13 +101,9 @@ export default function ContractorsPage() {
   const handleEdit = (row) => {
     setEditingId(row.id);
     setFieldErrors({});
-    setForm({
-      name: row.name || '',
-      nip: row.nip || '',
-      street: row.street || '',
-      postal_code: row.postal_code || '',
-      city: row.city || '',
-    });
+    setForm(
+      Object.fromEntries(Object.keys(EMPTY_FORM).map((key) => [key, row[key] || '']))
+    );
   };
 
   const handleDelete = async (id) => {
@@ -107,7 +120,7 @@ export default function ContractorsPage() {
     { key: 'name', label: 'Nazwa kontrahenta' },
     { key: 'nip', label: 'NIP', mono: true },
     { key: 'city', label: 'Miasto' },
-    { key: 'street', label: 'Ulica' },
+    { key: 'street', label: 'Adres', render: formatStreet },
     { key: 'postal_code', label: 'Kod pocztowy', mono: true },
     {
       key: 'actions',
@@ -190,15 +203,51 @@ export default function ContractorsPage() {
           </div>
 
           <div className="form-field">
-            <label>Ulica i numer</label>
+            <label>REGON</label>
+            <input
+              type="text"
+              value={form.regon}
+              onChange={(e) => setForm({ ...form, regon: e.target.value })}
+            />
+            {getFieldError(fieldErrors, 'regon') && (
+              <small className="field-error">{getFieldError(fieldErrors, 'regon')}</small>
+            )}
+          </div>
+
+          <div className="form-field">
+            <label>Ulica</label>
             <input
               type="text"
               value={form.street}
               onChange={(e) => setForm({ ...form, street: e.target.value })}
-              required
             />
             {getFieldError(fieldErrors, 'street') && (
               <small className="field-error">{getFieldError(fieldErrors, 'street')}</small>
+            )}
+          </div>
+
+          <div className="form-field">
+            <label>Nr budynku / nr lokalu</label>
+            <div className="input-group-inline">
+              <input
+                type="text"
+                placeholder="budynek"
+                value={form.building_number}
+                onChange={(e) => setForm({ ...form, building_number: e.target.value })}
+              />
+              <input
+                type="text"
+                placeholder="lokal"
+                value={form.apartment_number}
+                onChange={(e) => setForm({ ...form, apartment_number: e.target.value })}
+              />
+            </div>
+            {(getFieldError(fieldErrors, 'building_number') ||
+              getFieldError(fieldErrors, 'apartment_number')) && (
+              <small className="field-error">
+                {getFieldError(fieldErrors, 'building_number') ||
+                  getFieldError(fieldErrors, 'apartment_number')}
+              </small>
             )}
           </div>
 
@@ -226,6 +275,15 @@ export default function ContractorsPage() {
             {getFieldError(fieldErrors, 'city') && (
               <small className="field-error">{getFieldError(fieldErrors, 'city')}</small>
             )}
+          </div>
+
+          <div className="form-field">
+            <label>Województwo</label>
+            <input
+              type="text"
+              value={form.province}
+              onChange={(e) => setForm({ ...form, province: e.target.value })}
+            />
           </div>
 
           <div className="form-actions-bottom">

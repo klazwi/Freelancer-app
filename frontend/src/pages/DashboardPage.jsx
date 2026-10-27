@@ -5,6 +5,7 @@ import {
   Wallet,
   Calculator,
   AlertCircle,
+  Percent,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -21,43 +22,55 @@ import { formatCurrency } from '../utils/format';
 import Layout from '../components/Layout';
 import StatCard from '../components/StatCard';
 
+const MONTH_NAMES = [
+  'Sty', 'Lut', 'Mar', 'Kwi', 'Maj', 'Cze',
+  'Lip', 'Sie', 'Wrz', 'Paź', 'Lis', 'Gru',
+];
+
+// Wartości zgodne z TaxEstimateQuerySerializer.form
+const TAX_FORMS = [
+  { id: 'liniowy', label: 'Liniowy (19%)' },
+  { id: 'ryczalt', label: 'Ryczałt' },
+];
+
 export default function DashboardPage() {
-  const currentYear = new Date().getFullYear();
+  const now = new Date();
+  const currentYear = now.getFullYear();
   const [year, setYear] = useState(currentYear);
-  const [taxForm, setTaxForm] = useState('scale');
+  const [month, setMonth] = useState(now.getMonth() + 1);
+  const [taxForm, setTaxForm] = useState('liniowy');
 
   const [summary, setSummary] = useState(null);
   const [taxEstimate, setTaxEstimate] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [summaryError, setSummaryError] = useState('');
+  const [taxError, setTaxError] = useState('');
 
-  // Pobranie podsumowania rocznego i szacunku podatku z API
+  // Pobranie podsumowania rocznego i szacunku podatku; błąd jednego nie blokuje drugiego
   useEffect(() => {
     async function loadDashboard() {
       setLoading(true);
-      setError('');
-      try {
-        const [sumData, taxData] = await Promise.all([
-          apiFetch(`/api/dashboard/summary/?year=${year}`),
-          apiFetch(`/api/dashboard/tax-estimate/?year=${year}&tax_form=${taxForm}`),
-        ]);
-        setSummary(sumData);
-        setTaxEstimate(taxData);
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
+      setSummaryError('');
+      setTaxError('');
+      const [sumRes, taxRes] = await Promise.allSettled([
+        apiFetch(`/api/dashboard/summary/?year=${year}`),
+        apiFetch(`/api/dashboard/tax-estimate/?year=${year}&month=${month}&form=${taxForm}`),
+      ]);
+      if (sumRes.status === 'fulfilled') setSummary(sumRes.value);
+      else setSummaryError(sumRes.reason.message);
+      if (taxRes.status === 'fulfilled') setTaxEstimate(taxRes.value);
+      else setTaxError(taxRes.reason.message);
+      setLoading(false);
     }
     loadDashboard();
-  }, [year, taxForm]);
+  }, [year, month, taxForm]);
 
-  const monthsData = summary?.months || summary?.monthly || [];
-  const totalRevenue = summary?.total_revenue ?? summary?.revenue ?? 0;
-  const totalExpenses = summary?.total_expenses ?? summary?.expenses ?? 0;
-  const totalProfit = summary?.profit ?? totalRevenue - totalExpenses;
-  const estimatedTax =
-    taxEstimate?.estimated_tax ?? taxEstimate?.tax_amount ?? taxEstimate?.tax ?? 0;
+  const totals = summary?.totals;
+  const chartData = (summary?.months || []).map((m) => ({
+    name: MONTH_NAMES[m.month - 1],
+    revenue: Number(m.revenue_net),
+    costs: Number(m.costs_net),
+  }));
 
   return (
     <Layout>
@@ -78,31 +91,37 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      {error && (
+      {summaryError && (
         <div className="alert-error">
           <AlertCircle size={18} />
-          <span>{error}</span>
+          <span>{summaryError}</span>
         </div>
       )}
 
       <section className="stats-grid">
         <StatCard
           label="Przychody (netto)"
-          value={loading ? '...' : formatCurrency(totalRevenue)}
+          value={loading ? '...' : formatCurrency(totals?.revenue_net)}
           icon={TrendingUp}
           variant="emerald"
         />
         <StatCard
-          label="Koszty uzyskania"
-          value={loading ? '...' : formatCurrency(totalExpenses)}
+          label="Koszty (netto)"
+          value={loading ? '...' : formatCurrency(totals?.costs_net)}
           icon={TrendingDown}
           variant="indigo"
         />
         <StatCard
-          label="Dochód"
-          value={loading ? '...' : formatCurrency(totalProfit)}
+          label="Zysk (netto)"
+          value={loading ? '...' : formatCurrency(totals?.profit_net)}
           icon={Wallet}
           variant="blue"
+        />
+        <StatCard
+          label="Saldo VAT do zapłaty"
+          value={loading ? '...' : formatCurrency(totals?.vat_balance)}
+          icon={Percent}
+          variant="indigo"
         />
       </section>
 
@@ -112,13 +131,13 @@ export default function DashboardPage() {
           <div className="chart-box">
             {loading ? (
               <p className="muted-text">Ładowanie wykresu...</p>
-            ) : monthsData.length === 0 ? (
+            ) : chartData.length === 0 ? (
               <p className="muted-text">Brak danych miesięcznych dla wybranego roku.</p>
             ) : (
               <ResponsiveContainer width="100%" height={300}>
-                <BarChart data={monthsData}>
+                <BarChart data={chartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
-                  <XAxis dataKey="month" stroke="#94a3b8" />
+                  <XAxis dataKey="name" stroke="#94a3b8" />
                   <YAxis stroke="#94a3b8" />
                   <Tooltip
                     contentStyle={{ backgroundColor: '#111827', borderColor: '#334155' }}
@@ -126,7 +145,7 @@ export default function DashboardPage() {
                   />
                   <Legend />
                   <Bar dataKey="revenue" name="Przychody" fill="#10b981" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="expenses" name="Koszty" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="costs" name="Koszty" fill="#ef4444" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -140,11 +159,7 @@ export default function DashboardPage() {
           </div>
 
           <div className="tax-switcher">
-            {[
-              { id: 'scale', label: 'Skala (12%/32%)' },
-              { id: 'linear', label: 'Liniowy (19%)' },
-              { id: 'lump_sum', label: 'Ryczałt' },
-            ].map((mode) => (
+            {TAX_FORMS.map((mode) => (
               <button
                 key={mode.id}
                 type="button"
@@ -156,17 +171,69 @@ export default function DashboardPage() {
             ))}
           </div>
 
-          <div className="tax-summary-box">
-            <span>Prognozowany podatek dochodowy:</span>
-            <strong className="tax-value font-mono">
-              {loading ? '...' : formatCurrency(estimatedTax)}
-            </strong>
-            {taxEstimate?.effective_rate !== undefined && (
-              <small className="muted-text">
-                Efektywna stawka: {taxEstimate.effective_rate}%
-              </small>
-            )}
-          </div>
+          <label className="inline-label">
+            Miesiąc:
+            <select value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+              {MONTH_NAMES.map((name, i) => (
+                <option key={name} value={i + 1}>{name}</option>
+              ))}
+            </select>
+          </label>
+
+          {taxError ? (
+            <div className="alert-error">
+              <AlertCircle size={18} />
+              <span>{taxError}</span>
+            </div>
+          ) : (
+            <>
+              <div className="tax-summary-box">
+                <span>Podatek dochodowy za miesiąc:</span>
+                <strong className="tax-value font-mono">
+                  {loading ? '...' : formatCurrency(taxEstimate?.tax)}
+                </strong>
+                <small className="muted-text">
+                  Łączne obciążenie (podatek + ZUS + zdrowotna):{' '}
+                  {loading ? '...' : formatCurrency(taxEstimate?.total_burden)}
+                </small>
+              </div>
+
+              {!loading && taxEstimate && (
+                <dl className="tax-breakdown">
+                  <dt>Przychód netto</dt>
+                  <dd className="font-mono">{formatCurrency(taxEstimate.revenue_net)}</dd>
+                  {taxEstimate.form === 'liniowy' && (
+                    <>
+                      <dt>Koszty netto</dt>
+                      <dd className="font-mono">{formatCurrency(taxEstimate.costs_net)}</dd>
+                      <dt>Dochód</dt>
+                      <dd className="font-mono">{formatCurrency(taxEstimate.income)}</dd>
+                    </>
+                  )}
+                  <dt>Składki społeczne</dt>
+                  <dd className="font-mono">{formatCurrency(taxEstimate.social_contributions)}</dd>
+                  <dt>Składka zdrowotna</dt>
+                  <dd className="font-mono">
+                    {taxEstimate.health_contribution === null
+                      ? 'brak danych'
+                      : formatCurrency(taxEstimate.health_contribution)}
+                  </dd>
+                  <dt>Podstawa opodatkowania</dt>
+                  <dd className="font-mono">{formatCurrency(taxEstimate.tax_base)}</dd>
+                  <dt>Stawka</dt>
+                  <dd className="font-mono">{(Number(taxEstimate.tax_rate) * 100).toFixed(1)}%</dd>
+                </dl>
+              )}
+
+              {taxEstimate?.warnings?.length > 0 && (
+                <ul className="tax-warnings">
+                  {taxEstimate.warnings.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
         </section>
       </div>
     </Layout>
