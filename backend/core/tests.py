@@ -339,18 +339,41 @@ class SellerProfileApiTests(ApiTestCase):
 
 
 class RegisterTests(TestCase):
-    def test_register_success_does_not_return_password(self):
-        res = APIClient().post(
-            "/api/auth/register/", {"username": "nowy", "password": "Bardzo-Dlugie-Haslo-91"}, format="json"
+    COMPANY = {
+        "name": "Nowa Firma", "nip": "5260250274", "postal_code": "00-950",
+        "city": "Warszawa", "email": "nowy@example.com",
+    }
+
+    def register(self, password="Bardzo-Dlugie-Haslo-91", company=None):
+        return APIClient().post(
+            "/api/auth/register/",
+            {"username": "nowy", "password": password, "company": company or self.COMPANY},
+            format="json",
         )
+
+    def test_register_success_does_not_return_password(self):
+        res = self.register()
         self.assertEqual(res.status_code, 201, res.data)
         self.assertNotIn("password", res.data)
-        self.assertTrue(User.objects.get(username="nowy").check_password("Bardzo-Dlugie-Haslo-91"))
+        user = User.objects.get(username="nowy")
+        self.assertTrue(user.check_password("Bardzo-Dlugie-Haslo-91"))
+        self.assertEqual(user.email, "nowy@example.com")
+
+    def test_register_creates_seller_profile(self):
+        res = self.register()
+        self.assertEqual(res.data["company"]["name"], "Nowa Firma")
+        self.assertEqual(SellerProfile.objects.get(user__username="nowy").nip, "5260250274")
 
     def test_register_rejects_weak_password(self):
-        res = APIClient().post("/api/auth/register/", {"username": "nowy", "password": "123"}, format="json")
+        res = self.register(password="123")
         self.assertEqual(res.status_code, 400)
         self.assertIn("password", res.data)
+        self.assertFalse(User.objects.filter(username="nowy").exists())
+
+    def test_register_requires_valid_company(self):
+        res = self.register(company={**self.COMPANY, "nip": "1234567890"})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("nip", res.data["company"])
         self.assertFalse(User.objects.filter(username="nowy").exists())
 
 

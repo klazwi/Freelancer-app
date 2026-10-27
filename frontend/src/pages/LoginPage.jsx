@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { User, Lock, Wallet, AlertCircle } from 'lucide-react';
 import { login } from '../api/client';
 
@@ -76,6 +76,12 @@ export default function LoginPage() {
         <button type="submit" className="btn-primary" disabled={loading}>
           {loading ? 'Weryfikacja...' : 'Zaloguj się'}
         </button>
+
+        <div className="login-divider"><span>Nie masz konta?</span></div>
+
+        <Link to="/register" className="btn-secondary-block">
+          Zarejestruj się
+        </Link>
       </form>
     </div>
   );

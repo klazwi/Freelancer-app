@@ -24,6 +24,23 @@ export async function login(username, password) {
   return true;
 }
 
+// Rejestracja konta wraz z danymi firmy; błąd 400 niesie słownik błędów pól (także company.*)
+export async function register(payload) {
+  const res = await fetch(`${API_URL}/api/auth/register/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.detail || `Błąd rejestracji (${res.status})`);
+    err.status = res.status;
+    err.fields = data;
+    throw err;
+  }
+  return data;
+}
+
 // Usunięcie tokenów z pamięci przeglądarki
 export function logout() {
   localStorage.removeItem('access');

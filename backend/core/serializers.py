@@ -301,10 +301,12 @@ class TaxEstimateSerializer(serializers.Serializer):
 
 class RegisterSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, style={"input_type": "password"})
+    # Dane firmy zakładane razem z kontem – trafiają do SellerProfile (sekcja "O mnie", PDF)
+    company = SellerProfileSerializer(write_only=True)
 
     class Meta:
         model = User
-        fields = ["id", "username", "password"]
+        fields = ["id", "username", "password", "company"]
         read_only_fields = ["id"]
 
     def validate(self, attrs):
@@ -314,5 +316,14 @@ class RegisterSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"password": list(e.messages)})
         return attrs
 
+    @transaction.atomic
     def create(self, validated_data):
-        return User.objects.create_user(**validated_data)
+        company = validated_data.pop("company")
+        user = User.objects.create_user(email=company.get("email", ""), **validated_data)
+        SellerProfile.objects.create(user=user, **company)
+        return user
+
+    def to_representation(self, user):
+        data = super().to_representation(user)
+        data["company"] = SellerProfileSerializer(user.seller_profile).data
+        return data
