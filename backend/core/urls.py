@@ -6,6 +6,7 @@ from .views import (
     DashboardSummaryView,
     ExpenseViewSet,
     InvoiceViewSet,
+    SellerProfileView,
     TaxEstimateView,
 )
 
@@ -15,6 +16,7 @@ router.register("invoices", InvoiceViewSet, basename="invoice")
 router.register("expenses", ExpenseViewSet, basename="expense")
 
 urlpatterns = [
+    path("profile/", SellerProfileView.as_view(), name="seller-profile"),
     path("dashboard/summary/", DashboardSummaryView.as_view(), name="dashboard-summary"),
     path("dashboard/tax-estimate/", TaxEstimateView.as_view(), name="dashboard-tax-estimate"),
     *router.urls,

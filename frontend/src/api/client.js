@@ -28,6 +28,7 @@ export async function login(username, password) {
 export function logout() {
   localStorage.removeItem('access');
   localStorage.removeItem('refresh');
+  profileCache = undefined;
 }
 
 // Odświeżenie tokenu z blokadą równoległych wywołań
@@ -65,13 +66,14 @@ async function refreshAccessToken() {
 
 // Bazowa funkcja komunikacji z API obsługująca błędy walidacji DRF (400)
 export async function apiRequest(path, options = {}, retry = true) {
+  const { asBlob, ...fetchOptions } = options;
   const token = localStorage.getItem('access');
   const headers = {
     Authorization: `Bearer ${token}`,
-    ...options.headers,
+    ...fetchOptions.headers,
   };
 
-  const res = await fetch(`${API_URL}${path}`, { ...options, headers });
+  const res = await fetch(`${API_URL}${path}`, { ...fetchOptions, headers });
 
   if (res.status === 401 && retry) {
     if (await refreshAccessToken()) return apiRequest(path, options, false);
@@ -96,7 +98,7 @@ export async function apiRequest(path, options = {}, retry = true) {
   }
 
   if (res.status === 204) return null;
-  return res.json();
+  return asBlob ? res.blob() : res.json();
 }
 
 export const apiFetch = (path) => apiRequest(path);
@@ -117,3 +119,42 @@ export const apiPatch = (path, body = {}) =>
 
 export const apiDelete = (path) =>
   apiRequest(path, { method: 'DELETE' });
+
+export const apiPut = (path, body = {}) =>
+  apiRequest(path, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+// Pobranie PDF faktury: plik wymaga nagłówka JWT, więc zwykły link <a href> nie wystarczy
+export async function downloadInvoicePdf(invoice) {
+  const blob = await apiRequest(`/api/invoices/${invoice.id}/pdf/`, { asBlob: true });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${invoice.invoice_number.replaceAll('/', '_')}.pdf`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Profil sprzedawcy współdzielony przez sidebar i stronę "O mnie" (jedno zapytanie na sesję)
+let profileCache;
+
+export async function getSellerProfile({ force = false } = {}) {
+  if (profileCache !== undefined && !force) return profileCache;
+  try {
+    profileCache = await apiFetch('/api/profile/');
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    profileCache = null;
+  }
+  return profileCache;
+}
+
+export async function saveSellerProfile(data) {
+  profileCache = await apiPut('/api/profile/', data);
+  // Powiadomienie sekcji "O mnie" w sidebarze o nowych danych
+  window.dispatchEvent(new CustomEvent('seller-profile-updated', { detail: profileCache }));
+  return profileCache;
+}

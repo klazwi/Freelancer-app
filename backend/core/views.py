@@ -3,6 +3,7 @@ from decimal import Decimal
 import requests
 from django.db.models import Count, DecimalField, Sum, Value
 from django.db.models.functions import Coalesce, TruncMonth
+from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import generics, permissions, status, viewsets
@@ -11,11 +12,11 @@ from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import invoice_service
+from . import invoice_service, pdf_service
 from .filters import ExpenseFilter
 from .gus_service import GusBirService
 from .invoice_service import InvalidInvoiceTransition
-from .models import Contractor, Expense, Invoice
+from .models import Contractor, Expense, Invoice, SellerProfile
 from .serializers import (
     ContractorSerializer,
     DashboardSummarySerializer,
@@ -23,6 +24,7 @@ from .serializers import (
     ExpenseSummarySerializer,
     InvoiceSerializer,
     RegisterSerializer,
+    SellerProfileSerializer,
     TaxEstimateQuerySerializer,
     TaxEstimateSerializer,
     YearQuerySerializer,
@@ -44,6 +46,30 @@ class RegisterView(generics.CreateAPIView):
     permission_classes = [permissions.AllowAny]
     # Bez uwierzytelniania: wygasły token w nagłówku nie blokuje rejestracji
     authentication_classes = []
+
+
+class SellerProfileView(APIView):
+    serializer_class = SellerProfileSerializer
+
+    @extend_schema(summary="Profil sprzedawcy (sekcja „O mnie”)", responses=SellerProfileSerializer)
+    def get(self, request):
+        profile = SellerProfile.objects.filter(user=request.user).first()
+        if profile is None:
+            return Response({"detail": "Profil sprzedawcy nie został jeszcze uzupełniony."},
+                            status=status.HTTP_404_NOT_FOUND)
+        return Response(SellerProfileSerializer(profile).data)
+
+    @extend_schema(
+        summary="Utworzenie lub aktualizacja profilu sprzedawcy",
+        request=SellerProfileSerializer,
+        responses=SellerProfileSerializer,
+    )
+    def put(self, request):
+        profile = SellerProfile.objects.filter(user=request.user).first()
+        serializer = SellerProfileSerializer(profile, data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(user=request.user)
+        return Response(serializer.data)
 
 
 class ContractorViewSet(viewsets.ModelViewSet):
@@ -105,6 +131,25 @@ class InvoiceViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="mark-paid")
     def mark_paid(self, request, pk=None):
         return self._transition(invoice_service.mark_paid)
+
+    @extend_schema(
+        summary="Faktura w PDF",
+        description=(
+            "Dokument A4 generowany przez WeasyPrint. Dostępny tylko dla właściciela (cudza faktura → 404) "
+            "i tylko dla faktur wystawionych/opłaconych (szkic → 400). Wymaga profilu sprzedawcy."
+        ),
+        responses={(200, "application/pdf"): OpenApiTypes.BINARY},
+    )
+    @action(detail=True, methods=["get"])
+    def pdf(self, request, pk=None):
+        invoice = self.get_object()
+        try:
+            content = pdf_service.render_invoice_pdf(invoice)
+        except pdf_service.InvoicePdfError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        response = HttpResponse(content, content_type="application/pdf")
+        response["Content-Disposition"] = f'inline; filename="{pdf_service.pdf_filename(invoice)}"'
+        return response
 
     def _transition(self, service_fn):
         try:

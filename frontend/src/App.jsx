@@ -5,6 +5,7 @@ import InvoicesPage from './pages/InvoicesPage';
 import InvoiceFormPage from './pages/InvoiceFormPage';
 import ContractorsPage from './pages/ContractorsPage';
 import ExpensesPage from './pages/ExpensesPage';
+import ProfilePage from './pages/ProfilePage';
 
 // Komponent chroniący trasy wymagające zalogowania
 function PrivateRoute({ children }) {
@@ -53,6 +54,14 @@ export default function App() {
         element={
           <PrivateRoute>
             <ExpensesPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
+        path="/profile"
+        element={
+          <PrivateRoute>
+            <ProfilePage />
           </PrivateRoute>
         }
       />

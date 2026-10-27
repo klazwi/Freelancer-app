@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Faktura {{ invoice.invoice_number }}</title>
+<style>
+  @page {
+    size: A4;
+    margin: 18mm 16mm 20mm;
+    @bottom-center {
+      content: "Faktura {{ invoice.invoice_number }} – strona " counter(page) " z " counter(pages);
+      font-family: "DejaVu Sans", sans-serif;
+      font-size: 7.5pt;
+      color: #6b7280;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "DejaVu Sans", "Liberation Sans", sans-serif;
+    font-size: 9pt;
+    color: #1f2937;
+    line-height: 1.4;
+    margin: 0;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 2px solid #1f2937;
+    padding-bottom: 8pt;
+    margin-bottom: 14pt;
+  }
+  .header h1 { font-size: 18pt; margin: 0; }
+  .header .number { font-size: 11pt; margin-top: 2pt; }
+  .dates { border-collapse: collapse; }
+  .dates td { padding: 1pt 0 1pt 10pt; text-align: right; }
+  .dates td.label { color: #6b7280; }
+  .parties { display: flex; gap: 20pt; margin-bottom: 16pt; }
+  .party { flex: 1; }
+  .party h2 {
+    font-size: 7.5pt;
+    text-transform: uppercase;
+    letter-spacing: 0.8pt;
+    color: #6b7280;
+    border-bottom: 1px solid #d1d5db;
+    padding-bottom: 2pt;
+    margin: 0 0 4pt;
+  }
+  .party p { margin: 0 0 1.5pt; }
+  .party .name { font-weight: bold; font-size: 10pt; }
+  table.grid { width: 100%; border-collapse: collapse; margin-bottom: 12pt; }
+  table.grid th, table.grid td { border: 1px solid #d1d5db; padding: 3pt 4pt; }
+  table.grid th { background: #f3f4f6; font-size: 7.5pt; text-align: left; }
+  table.grid .num { text-align: right; white-space: nowrap; }
+  .summary { display: flex; justify-content: space-between; align-items: flex-start; gap: 20pt; }
+  table.vat { width: 55%; }
+  tr.total td { font-weight: bold; background: #f9fafb; }
+  .to-pay { text-align: right; flex: 1; }
+  .to-pay .label { color: #6b7280; text-transform: uppercase; font-size: 7.5pt; }
+  .to-pay .amount { font-size: 16pt; font-weight: bold; }
+  .words { margin-top: 2pt; font-size: 8pt; }
+  .payment { margin-top: 14pt; border-top: 1px solid #d1d5db; padding-top: 6pt; }
+  .payment p { margin: 0 0 2pt; }
+  .paid-stamp {
+    display: inline-block;
+    border: 2px solid #059669;
+    color: #059669;
+    font-weight: bold;
+    padding: 2pt 8pt;
+    margin-top: 6pt;
+    transform: rotate(-4deg);
+  }
+  .notes { margin-top: 10pt; color: #4b5563; }
+  .signatures { display: flex; justify-content: space-between; margin-top: 50pt; }
+  .signature {
+    width: 40%;
+    border-top: 1px dotted #6b7280;
+    text-align: center;
+    font-size: 7pt;
+    color: #6b7280;
+    padding-top: 3pt;
+  }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>Faktura VAT</h1>
+      <div class="number">nr <strong>{{ invoice.invoice_number }}</strong></div>
+    </div>
+    <table class="dates">
+      <tr><td class="label">Data wystawienia:</td><td>{{ invoice.issue_date|date:"d.m.Y" }}</td></tr>
+      <tr><td class="label">Data sprzedaży:</td><td>{{ invoice.sale_date|date:"d.m.Y" }}</td></tr>
+      <tr><td class="label">Termin płatności:</td><td>{{ invoice.due_date|date:"d.m.Y" }}</td></tr>
+    </table>
+  </div>
+
+  <div class="parties">
+    <div class="party">
+      <h2>Sprzedawca</h2>
+      <p class="name">{{ seller.name }}</p>
+      <p>{{ seller.address }}</p>
+      <p>NIP: {{ seller.nip }}</p>
+      {% if seller.email %}<p>E-mail: {{ seller.email }}</p>{% endif %}
+      {% if seller.phone %}<p>Tel.: {{ seller.phone }}</p>{% endif %}
+    </div>
+    <div class="party">
+      <h2>Nabywca</h2>
+      <p class="name">{{ invoice.buyer_name_snapshot }}</p>
+      <p>{{ invoice.buyer_address_snapshot }}</p>
+      <p>NIP: {{ invoice.buyer_nip_snapshot }}</p>
+    </div>
+  </div>
+
+  <table class="grid">
+    <thead>
+      <tr>
+        <th>Lp.</th>
+        <th>Nazwa towaru / usługi</th>
+        <th class="num">Ilość</th>
+        <th>J.m.</th>
+        <th class="num">Cena netto</th>
+        <th class="num">Wartość netto</th>
+        <th class="num">VAT</th>
+        <th class="num">Kwota VAT</th>
+        <th class="num">Wartość brutto</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>{{ forloop.counter }}</td>
+        <td>{{ item.name }}</td>
+        <td class="num">{{ item.quantity|floatformat:"-2g" }}</td>
+        <td>{{ item.unit }}</td>
+        <td class="num">{{ item.unit_net_price|floatformat:"2g" }}</td>
+        <td class="num">{{ item.net_value|floatformat:"2g" }}</td>
+        <td class="num">{{ item.vat_rate }}%</td>
+        <td class="num">{{ item.vat_value|floatformat:"2g" }}</td>
+        <td class="num">{{ item.gross_value|floatformat:"2g" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div class="summary">
+    <table class="grid vat">
+      <thead>
+        <tr>
+          <th>Stawka VAT</th>
+          <th class="num">Netto</th>
+          <th class="num">VAT</th>
+          <th class="num">Brutto</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in vat_rows %}
+        <tr>
+          <td>{{ row.rate }}%</td>
+          <td class="num">{{ row.net|floatformat:"2g" }}</td>
+          <td class="num">{{ row.vat|floatformat:"2g" }}</td>
+          <td class="num">{{ row.gross|floatformat:"2g" }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="total">
+          <td>Razem</td>
+          <td class="num">{{ invoice.total_net|floatformat:"2g" }}</td>
+          <td class="num">{{ invoice.total_vat|floatformat:"2g" }}</td>
+          <td class="num">{{ invoice.total_gross|floatformat:"2g" }}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="to-pay">
+      <div class="label">Do zapłaty</div>
+      <div class="amount">{{ invoice.total_gross|floatformat:"2g" }} PLN</div>
+      <div class="words">Słownie: {{ amount_words }}</div>
+      {% if invoice.status == "paid" %}<div class="paid-stamp">OPŁACONO</div>{% endif %}
+    </div>
+  </div>
+
+  <div class="payment">
+    <p>Sposób płatności: <strong>{{ payment_method }}</strong></p>
+    {% if bank_account %}<p>Numer konta: <strong>{{ bank_account }}</strong></p>{% endif %}
+  </div>
+
+  {% if invoice.notes %}<p class="notes">Uwagi: {{ invoice.notes }}</p>{% endif %}
+
+  <div class="signatures">
+    <div class="signature">Osoba upoważniona do odbioru</div>
+    <div class="signature">Osoba upoważniona do wystawienia</div>
+  </div>
+</body>
+</html>

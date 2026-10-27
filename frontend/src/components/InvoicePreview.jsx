@@ -35,6 +35,7 @@ export default function InvoicePreview({
   saleDate,
   dueDate,
   paymentMethod,
+  seller,
   buyer,
   items,
   totals,
@@ -88,7 +89,15 @@ export default function InvoicePreview({
       <section className="invoice-paper-parties">
         <div>
           <h3>Sprzedawca</h3>
-          <p className="invoice-placeholder">Dane sprzedawcy pojawią się po dodaniu profilu firmy</p>
+          {seller ? (
+            <>
+              <p><strong>{seller.name}</strong></p>
+              <p>{seller.address}</p>
+              <p>NIP: {seller.nip}</p>
+            </>
+          ) : (
+            <p className="invoice-placeholder">Uzupełnij dane firmy w sekcji „O mnie”</p>
+          )}
         </div>
         <div>
           <h3>Nabywca</h3>

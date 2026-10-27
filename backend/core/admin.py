@@ -1,5 +1,11 @@
 from django.contrib import admin
-from .models import Contractor, Invoice, InvoiceItem, Expense
+from .models import Contractor, Invoice, InvoiceItem, Expense, SellerProfile
+
+
+@admin.register(SellerProfile)
+class SellerProfileAdmin(admin.ModelAdmin):
+    list_display = ("name", "nip", "city", "email", "user")
+    search_fields = ("name", "nip")
 
 
 @admin.register(Contractor)

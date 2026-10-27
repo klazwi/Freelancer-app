@@ -54,6 +54,37 @@ class Contractor(SoftDeleteModel):
         return f"{self.name} (NIP: {self.nip})"
 
 
+class SellerProfile(models.Model):
+    # Dane sprzedawcy (firmy użytkownika) drukowane na fakturze i widoczne w sekcji "O mnie"
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="seller_profile")
+    name = models.CharField(max_length=255)
+    nip = models.CharField(max_length=10)
+    street = models.CharField(max_length=150, blank=True, default="")
+    building_number = models.CharField(max_length=20, blank=True, default="")
+    apartment_number = models.CharField(max_length=20, blank=True, default="")
+    postal_code = models.CharField(max_length=10)
+    city = models.CharField(max_length=100)
+    bank_account = models.CharField(max_length=34, blank=True, default="")
+    email = models.EmailField(blank=True, default="")
+    phone = models.CharField(max_length=20, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "seller_profiles"
+        verbose_name = "Profil sprzedawcy"
+        verbose_name_plural = "Profile sprzedawców"
+
+    @property
+    def address(self):
+        apt = f"/{self.apartment_number}" if self.apartment_number else ""
+        street_part = f"{self.street} {self.building_number}{apt}".strip()
+        return f"{street_part}, {self.postal_code} {self.city}".strip(", ")
+
+    def __str__(self):
+        return f"{self.name} (NIP: {self.nip})"
+
+
 class InvoiceSequence(models.Model):
     # Licznik numeracji faktur per użytkownik i rok (blokowany przez select_for_update)
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="invoice_sequences")

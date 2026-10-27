@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Trash2, Send, Check, AlertCircle } from 'lucide-react';
-import { apiFetch, apiPost } from '../api/client';
+import { Plus, Trash2, Send, Check, AlertCircle, Download } from 'lucide-react';
+import { apiFetch, apiPost, downloadInvoicePdf, getSellerProfile } from '../api/client';
 import { getFieldError } from '../utils/format';
 import Layout from '../components/Layout';
 import StatusBadge from '../components/StatusBadge';
@@ -28,6 +28,7 @@ export default function InvoiceFormPage() {
   const today = new Date().toISOString().slice(0, 10);
 
   const [contractors, setContractors] = useState([]);
+  const [seller, setSeller] = useState(null);
   const [contractor, setContractor] = useState('');
   const [issueDate, setIssueDate] = useState(today);
   const [saleDate, setSaleDate] = useState(today);
@@ -45,6 +46,7 @@ export default function InvoiceFormPage() {
     apiFetch('/api/contractors/')
       .then((data) => setContractors(data.results || []))
       .catch((err) => setGeneralError(err.message));
+    getSellerProfile().then(setSeller).catch(() => setSeller(null));
   }, []);
 
   const updateItem = (idx, field, value) => {
@@ -217,6 +219,15 @@ export default function InvoiceFormPage() {
               {savedInvoice.status === 'paid' && (
                 <span className="muted-text">Faktura opłacona – cykl życia zakończony.</span>
               )}
+              {savedInvoice.status !== 'draft' && (
+                <button
+                  type="button"
+                  className="btn-sm btn-outline"
+                  onClick={() => downloadInvoicePdf(savedInvoice).catch((err) => setGeneralError(err.message))}
+                >
+                  <Download size={16} /> Pobierz PDF
+                </button>
+              )}
             </div>
           </section>
         ) : (
@@ -344,7 +355,7 @@ export default function InvoiceFormPage() {
           <h3 className="section-title">
             {savedInvoice ? 'Faktura (dane z serwera)' : 'Podgląd faktury'}
           </h3>
-          <InvoicePreview {...previewProps} />
+          <InvoicePreview {...previewProps} seller={seller} />
         </section>
       </div>
     </Layout>

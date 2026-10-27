@@ -7,7 +7,8 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import Contractor, Expense, Invoice, InvoiceItem
+from .gus_service import GusBirService
+from .models import Contractor, Expense, Invoice, InvoiceItem, SellerProfile
 
 
 def ensure_owned_by_request_user(obj, context, message):
@@ -36,6 +37,45 @@ class ContractorSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         read_only_fields = ["id", "user", "created_at", "updated_at"]
+
+
+class SellerProfileSerializer(serializers.ModelSerializer):
+    # Dłuższe limity na wejściu: myślniki/spacje są usuwane w walidacji przed zapisem
+    nip = serializers.CharField(max_length=13)
+    bank_account = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    address = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = SellerProfile
+        fields = [
+            "name",
+            "nip",
+            "street",
+            "building_number",
+            "apartment_number",
+            "postal_code",
+            "city",
+            "address",
+            "bank_account",
+            "email",
+            "phone",
+            "updated_at",
+        ]
+        read_only_fields = ["updated_at"]
+
+    def validate_nip(self, nip):
+        try:
+            return GusBirService.validate_nip(nip)
+        except ValueError as e:
+            raise serializers.ValidationError(str(e))
+
+    def validate_bank_account(self, value):
+        # Zapis bez spacji; polski NRB ma 26 cyfr (opcjonalnie z prefiksem PL)
+        clean = value.replace(" ", "").upper()
+        digits = clean[2:] if clean.startswith("PL") else clean
+        if clean and not (digits.isdigit() and len(digits) == 26):
+            raise serializers.ValidationError("Numer konta musi mieć 26 cyfr (format NRB, opcjonalnie z PL).")
+        return clean
 
 
 class InvoiceItemSerializer(serializers.ModelSerializer):

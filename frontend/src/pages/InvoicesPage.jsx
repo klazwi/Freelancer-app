@@ -8,8 +8,9 @@ import {
   Send,
   Check,
   AlertCircle,
+  Download,
 } from 'lucide-react';
-import { apiFetch, apiPost } from '../api/client';
+import { apiFetch, apiPost, downloadInvoicePdf } from '../api/client';
 import { formatCurrency, formatDate } from '../utils/format';
 import Layout from '../components/Layout';
 import StatCard from '../components/StatCard';
@@ -74,6 +75,15 @@ export default function InvoicesPage() {
     }
   };
 
+  const handlePdf = async (invoice) => {
+    setError('');
+    try {
+      await downloadInvoicePdf(invoice);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   const totalGross = rows.reduce((sum, r) => sum + Number(r.total_gross || 0), 0);
   const paidGross = rows
     .filter((r) => r.status === 'paid')
@@ -122,6 +132,11 @@ export default function InvoicesPage() {
               onClick={() => handleMarkPaid(r.id)}
             >
               <Check size={14} /> Opłacona
+            </button>
+          )}
+          {r.status !== 'draft' && (
+            <button type="button" className="btn-sm btn-outline" onClick={() => handlePdf(r)}>
+              <Download size={14} /> PDF
             </button>
           )}
         </div>

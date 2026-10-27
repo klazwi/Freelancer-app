@@ -95,6 +95,38 @@ body {
   color: #60a5fa;
 }
 
+/* Sekcja "O mnie" nad przyciskiem wylogowania */
+.sidebar-about {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.85rem 0.9rem;
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-main);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.sidebar-about:hover { border-color: var(--accent); }
+.sidebar-about span { display: flex; align-items: center; gap: 0.35rem; }
+.sidebar-about-title {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-secondary);
+}
+.sidebar-about-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-primary);
+  font-size: 0.88rem;
+}
+.sidebar-about-empty { color: var(--accent); }
+
 .sidebar-logout {
   display: flex;
   align-items: center;
@@ -555,7 +587,9 @@ input:focus, select:focus {
 
 /* --- Dashboard: szczegóły szacunku podatku --- */
 .toolbar-group { display: flex; gap: 0.75rem; align-items: center; }
-.chart-box { min-height: 300px; }
+/* Panele nie rozciągają się do wysokości sąsiada – karta wykresu kończy się tuż pod legendą */
+.dashboard-grid { align-items: start; }
+.dashboard-grid .panel-card { margin-bottom: 0; }
 
 .tax-breakdown {
   display: grid;
@@ -686,5 +720,6 @@ input:focus, select:focus {
   .sidebar { width: 100%; flex-direction: row; justify-content: space-between; padding: 0.75rem 1rem; }
   .sidebar-brand { border-bottom: none; margin-bottom: 0; padding: 0; }
   .sidebar-nav { flex-direction: row; flex: initial; overflow-x: auto; }
+  .sidebar-about { display: none; }
   .main-content { padding: 1.25rem 1rem; }
 }

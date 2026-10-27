@@ -10,7 +10,8 @@ from rest_framework.test import APIClient
 
 from . import tax_config
 from .invoice_service import issue_invoice, mark_paid
-from .models import Contractor, Expense, Invoice, InvoiceItem
+from .models import Contractor, Expense, Invoice, InvoiceItem, SellerProfile
+from .pdf_service import amount_in_words, build_context
 from .tax_service import estimate_tax
 
 
@@ -234,6 +235,107 @@ class InvoiceLifecycleTests(ApiTestCase):
         numbers_a = sorted(Invoice.objects.filter(user=self.user_a).values_list("invoice_number", flat=True))
         self.assertEqual(numbers_a, ["FV/2026/001", "FV/2026/002"])
         self.assertEqual(res.data["invoice_number"], "FV/2026/001")
+
+
+def make_seller_profile(user):
+    return SellerProfile.objects.create(
+        user=user, name="Jan Kowalski IT", nip="5260250274", street="Długa",
+        building_number="5", apartment_number="2", postal_code="00-950", city="Warszawa",
+        bank_account="61109010140000071219812874", email="jan@example.com",
+    )
+
+
+class InvoicePdfTests(ApiTestCase):
+    def setUp(self):
+        super().setUp()
+        make_seller_profile(self.user_a)
+        self.invoice_id = self.create_invoice().data["id"]
+        self.url = f"/api/invoices/{self.invoice_id}/pdf/"
+
+    def issue(self):
+        self.assertEqual(self.client_a.post(f"/api/invoices/{self.invoice_id}/issue/").status_code, 200)
+
+    def test_owner_gets_pdf_for_issued_invoice(self):
+        self.issue()
+        res = self.client_a.get(self.url)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res["Content-Type"], "application/pdf")
+        self.assertTrue(res.content.startswith(b"%PDF"))
+        self.assertIn("FV_2026_001.pdf", res["Content-Disposition"])
+
+    def test_paid_invoice_also_has_pdf(self):
+        self.issue()
+        self.client_a.post(f"/api/invoices/{self.invoice_id}/mark-paid/")
+        self.assertTrue(self.client_a.get(self.url).content.startswith(b"%PDF"))
+
+    def test_other_user_gets_404(self):
+        self.issue()
+        self.assertEqual(self.client_b.get(self.url).status_code, 404)
+
+    def test_draft_has_no_pdf(self):
+        res = self.client_a.get(self.url)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("wystawionej", res.data["detail"])
+
+    def test_pdf_requires_seller_profile(self):
+        self.issue()
+        SellerProfile.objects.filter(user=self.user_a).delete()
+        res = self.client_a.get(self.url)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("sprzedawcy", res.data["detail"])
+
+    def test_context_sums_per_vat_rate(self):
+        res = self.create_invoice(items=[
+            {"name": "A", "quantity": "1", "unit_net_price": "100.00", "vat_rate": 23},
+            {"name": "B", "quantity": "2", "unit_net_price": "50.00", "vat_rate": 23},
+            {"name": "C", "quantity": "1", "unit_net_price": "10.00", "vat_rate": 8},
+        ])
+        invoice = issue_invoice(Invoice.objects.get(pk=res.data["id"]))
+        rows = {r["rate"]: (r["net"], r["vat"]) for r in build_context(invoice)["vat_rows"]}
+        self.assertEqual(rows, {23: (Decimal("200.00"), Decimal("46.00")), 8: (Decimal("10.00"), Decimal("0.80"))})
+
+
+class AmountInWordsTests(TestCase):
+    def test_polish_words_and_plural_forms(self):
+        self.assertEqual(amount_in_words(Decimal("1.00")), "jeden złoty 00/100")
+        self.assertEqual(amount_in_words(Decimal("22.05")), "dwadzieścia dwa złote 05/100")
+        self.assertEqual(amount_in_words(Decimal("12.00")), "dwanaście złotych 00/100")
+        self.assertEqual(
+            amount_in_words(Decimal("1234.56")),
+            "tysiąc dwieście trzydzieści cztery złote 56/100",
+        )
+        self.assertEqual(
+            amount_in_words(Decimal("2015000.10")),
+            "dwa miliony piętnaście tysięcy złotych 10/100",
+        )
+
+
+class SellerProfileApiTests(ApiTestCase):
+    PAYLOAD = {
+        "name": "Jan Kowalski IT", "nip": "526-025-02-74", "street": "Długa", "building_number": "5",
+        "apartment_number": "", "postal_code": "00-950", "city": "Warszawa",
+        "bank_account": "61 1090 1014 0000 0712 1981 2874", "email": "jan@example.com", "phone": "",
+    }
+
+    def test_get_returns_404_until_profile_saved(self):
+        self.assertEqual(self.client_a.get("/api/profile/").status_code, 404)
+        res = self.client_a.put("/api/profile/", self.PAYLOAD, format="json")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["nip"], "5260250274")
+        self.assertEqual(res.data["bank_account"], "61109010140000071219812874")
+        self.assertEqual(res.data["address"], "Długa 5, 00-950 Warszawa")
+        # Drugi PUT aktualizuje ten sam rekord, a profil jest prywatny
+        self.client_a.put("/api/profile/", {**self.PAYLOAD, "city": "Kraków"}, format="json")
+        self.assertEqual(SellerProfile.objects.get(user=self.user_a).city, "Kraków")
+        self.assertEqual(self.client_b.get("/api/profile/").status_code, 404)
+
+    def test_rejects_invalid_nip_and_account(self):
+        res = self.client_a.put(
+            "/api/profile/", {**self.PAYLOAD, "nip": "1234567890", "bank_account": "123"}, format="json"
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("nip", res.data)
+        self.assertIn("bank_account", res.data)
 
 
 class RegisterTests(TestCase):
