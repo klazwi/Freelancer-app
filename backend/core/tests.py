@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest import mock
 
+from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import User
 from django.db import connection
 from django.test import TestCase, TransactionTestCase
@@ -375,6 +376,37 @@ class RegisterTests(TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertIn("nip", res.data["company"])
         self.assertFalse(User.objects.filter(username="nowy").exists())
+
+
+class PasswordHashingTests(TestCase):
+    PASSWORD = "Bardzo-Dlugie-Haslo-91"
+
+    def test_new_user_password_is_stored_as_bcrypt(self):
+        res = APIClient().post(
+            "/api/auth/register/",
+            {"username": "nowy", "password": self.PASSWORD, "company": RegisterTests.COMPANY},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201, res.data)
+        stored = User.objects.get(username="nowy").password
+        self.assertTrue(stored.startswith("bcrypt_sha256$"))
+        self.assertNotEqual(stored, self.PASSWORD)
+
+    def test_pbkdf2_password_is_upgraded_to_bcrypt_on_login(self):
+        user = User.objects.create(
+            username="stary", password=make_password(self.PASSWORD, hasher="pbkdf2_sha256")
+        )
+        self.assertTrue(user.password.startswith("pbkdf2_sha256$"))
+
+        res = APIClient().post(
+            "/api/auth/token/", {"username": "stary", "password": self.PASSWORD}, format="json"
+        )
+
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertIn("access", res.data)
+        user.refresh_from_db()
+        self.assertTrue(user.password.startswith("bcrypt_sha256$"))
+        self.assertTrue(user.check_password(self.PASSWORD))
 
 
 def make_expense(user, title, category, expense_date, net, vat):

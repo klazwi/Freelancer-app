@@ -123,6 +123,17 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
+# Haszowanie haseł
+# Pierwszy hasher (bcrypt) jest używany do wszystkich nowych haseł. PBKDF2 zostaje na drugim
+# miejscu tylko po to, żeby dało się zweryfikować istniejące hasła – przy udanym logowaniu
+# Django automatycznie przeszyfrowuje je na bcrypt.
+
+PASSWORD_HASHERS = [
+    'django.contrib.auth.hashers.BCryptSHA256PasswordHasher',
+    'django.contrib.auth.hashers.PBKDF2PasswordHasher',
+]
+
+
 # Internationalization
 # https://docs.djangoproject.com/en/5.1/topics/i18n/
 
