@@ -27,6 +27,13 @@ const MONTH_NAMES = [
   'Lip', 'Sie', 'Wrz', 'Paź', 'Lis', 'Gru',
 ];
 
+// Klucze zgodne z tax_config.ZUS_SOCIAL_VARIANTS
+const ZUS_VARIANTS = [
+  { id: 'pelny', label: 'Pełny ZUS' },
+  { id: 'preferencyjny', label: 'Preferencyjny ZUS' },
+  { id: 'ulga_na_start', label: 'Ulga na start' },
+];
+
 // Wartości zgodne z TaxEstimateQuerySerializer.form
 const TAX_FORMS = [
   { id: 'liniowy', label: 'Liniowy (19%)' },
@@ -39,6 +46,7 @@ export default function DashboardPage() {
   const [year, setYear] = useState(currentYear);
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [taxForm, setTaxForm] = useState('liniowy');
+  const [zusVariant, setZusVariant] = useState('pelny');
 
   const [summary, setSummary] = useState(null);
   const [taxEstimate, setTaxEstimate] = useState(null);
@@ -54,7 +62,9 @@ export default function DashboardPage() {
       setTaxError('');
       const [sumRes, taxRes] = await Promise.allSettled([
         apiFetch(`/api/dashboard/summary/?year=${year}`),
-        apiFetch(`/api/dashboard/tax-estimate/?year=${year}&month=${month}&form=${taxForm}`),
+        apiFetch(
+          `/api/dashboard/tax-estimate/?year=${year}&month=${month}&form=${taxForm}&zus=${zusVariant}`
+        ),
       ]);
       if (sumRes.status === 'fulfilled') setSummary(sumRes.value);
       else setSummaryError(sumRes.reason.message);
@@ -63,7 +73,7 @@ export default function DashboardPage() {
       setLoading(false);
     }
     loadDashboard();
-  }, [year, month, taxForm]);
+  }, [year, month, taxForm, zusVariant]);
 
   const totals = summary?.totals;
   const chartData = (summary?.months || []).map((m) => ({
@@ -171,14 +181,24 @@ export default function DashboardPage() {
             ))}
           </div>
 
-          <label className="inline-label">
-            Miesiąc:
-            <select value={month} onChange={(e) => setMonth(Number(e.target.value))}>
-              {MONTH_NAMES.map((name, i) => (
-                <option key={name} value={i + 1}>{name}</option>
-              ))}
-            </select>
-          </label>
+          <div className="tax-options">
+            <label className="inline-label">
+              Miesiąc:
+              <select value={month} onChange={(e) => setMonth(Number(e.target.value))}>
+                {MONTH_NAMES.map((name, i) => (
+                  <option key={name} value={i + 1}>{name}</option>
+                ))}
+              </select>
+            </label>
+            <label className="inline-label">
+              Składki ZUS:
+              <select value={zusVariant} onChange={(e) => setZusVariant(e.target.value)}>
+                {ZUS_VARIANTS.map((v) => (
+                  <option key={v.id} value={v.id}>{v.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
 
           {taxError ? (
             <div className="alert-error">

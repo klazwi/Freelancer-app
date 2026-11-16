@@ -1,7 +1,7 @@
 from decimal import Decimal
 
 import requests
-from django.db.models import Count, DecimalField, Sum, Value
+from django.db.models import Count, DecimalField, Q, Sum, Value
 from django.db.models.functions import Coalesce, TruncMonth
 from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
@@ -10,10 +10,12 @@ from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+from rest_framework_simplejwt.views import TokenObtainPairView
 
 from . import invoice_service, pdf_service
-from .filters import ExpenseFilter
+from .filters import ExpenseFilter, InvoiceFilter
 from .gus_service import GusBirService
 from .invoice_service import InvalidInvoiceTransition
 from .models import Contractor, Expense, Invoice, SellerProfile
@@ -23,6 +25,7 @@ from .serializers import (
     ExpenseSerializer,
     ExpenseSummarySerializer,
     InvoiceSerializer,
+    InvoiceSummarySerializer,
     RegisterSerializer,
     SellerProfileSerializer,
     TaxEstimateQuerySerializer,
@@ -36,9 +39,17 @@ ZERO = Decimal("0.00")
 REVENUE_STATUSES = ("issued", "paid")
 
 
-def money_sum(field):
+def money_sum(field, **kwargs):
     # Sum zwraca NULL dla pustego zbioru – Coalesce zamienia go na 0.00
-    return Coalesce(Sum(field), Value(ZERO), output_field=DecimalField(max_digits=14, decimal_places=2))
+    return Coalesce(
+        Sum(field, **kwargs), Value(ZERO), output_field=DecimalField(max_digits=14, decimal_places=2)
+    )
+
+
+class LoginView(TokenObtainPairView):
+    # Limit prób logowania (ochrona przed zgadywaniem haseł); stawka w REST_FRAMEWORK
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "login"
 
 
 class RegisterView(generics.CreateAPIView):
@@ -75,6 +86,7 @@ class SellerProfileView(APIView):
 class ContractorViewSet(viewsets.ModelViewSet):
     queryset = Contractor.objects.none()  # model dla schematu OpenAPI; dane z get_queryset()
     serializer_class = ContractorSerializer
+    search_fields = ["name", "nip"]
 
     def get_queryset(self):
         return Contractor.objects.filter(user=self.request.user).order_by("name", "id")
@@ -99,9 +111,21 @@ class ContractorViewSet(viewsets.ModelViewSet):
         return Response(data)
 
 
+INVOICE_FILTER_PARAMS = [
+    OpenApiParameter("status", OpenApiTypes.STR, enum=[s for s, _ in Invoice.STATUS_CHOICES]),
+    OpenApiParameter("contractor", OpenApiTypes.INT, description="ID kontrahenta."),
+    OpenApiParameter("date_from", OpenApiTypes.DATE, description="Data wystawienia od (włącznie)."),
+    OpenApiParameter("date_to", OpenApiTypes.DATE, description="Data wystawienia do (włącznie)."),
+    OpenApiParameter("search", OpenApiTypes.STR, description="Numer faktury, nazwa lub NIP nabywcy."),
+]
+
+
 class InvoiceViewSet(viewsets.ModelViewSet):
     queryset = Invoice.objects.none()
     serializer_class = InvoiceSerializer
+    filterset_class = InvoiceFilter
+    search_fields = ["invoice_number", "buyer_name_snapshot", "buyer_nip_snapshot"]
+    ordering_fields = ["issue_date", "due_date", "total_gross"]
 
     def get_queryset(self):
         return (
@@ -123,6 +147,25 @@ class InvoiceViewSet(viewsets.ModelViewSet):
             )
         invoice.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(
+        summary="Podsumowanie faktur",
+        description="Liczba i sumy brutto wszystkich faktur spełniających filtry (nie tylko bieżącej strony).",
+        parameters=INVOICE_FILTER_PARAMS,
+        responses=InvoiceSummarySerializer,
+    )
+    @action(detail=False, methods=["get"], pagination_class=None)
+    def summary(self, request):
+        # filter_queryset stosuje te same filtry i wyszukiwanie co lista
+        qs = self.filter_queryset(self.get_queryset()).order_by()
+        # Aliasy agregatów nie mogą nazywać się tak jak pola modelu (total_gross)
+        totals = qs.aggregate(
+            count=Count("id"),
+            gross=money_sum("total_gross"),
+            paid=money_sum("total_gross", filter=Q(status="paid")),
+        )
+        data = {"count": totals["count"], "total_gross": totals["gross"], "paid_gross": totals["paid"]}
+        return Response(InvoiceSummarySerializer(data).data)
 
     @action(detail=True, methods=["post"])
     def issue(self, request, pk=None):
@@ -280,6 +323,7 @@ class TaxEstimateView(APIView):
         query = TaxEstimateQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
         year, month, form = (query.validated_data[k] for k in ("year", "month", "form"))
+        zus = query.validated_data.get("zus")
 
         invoices = Invoice.objects.filter(
             user=request.user, status__in=REVENUE_STATUSES, issue_date__year=year
@@ -290,6 +334,6 @@ class TaxEstimateView(APIView):
             user=request.user, expense_date__year=year, expense_date__month=month
         ).aggregate(v=money_sum("net_amount"))["v"]
 
-        result = estimate_tax(form, revenue, costs, ytd_revenue, year)
+        result = estimate_tax(form, revenue, costs, ytd_revenue, year, zus)
         result.update(year=year, month=month, form=form)
         return Response(TaxEstimateSerializer(result).data)

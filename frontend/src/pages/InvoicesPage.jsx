@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   FileText,
   Banknote,
@@ -9,43 +9,57 @@ import {
   Check,
   AlertCircle,
   Download,
+  Edit2,
+  Trash2,
 } from 'lucide-react';
-import { apiFetch, apiPost, downloadInvoicePdf } from '../api/client';
+import { apiDelete, apiFetch, apiPost, downloadInvoicePdf } from '../api/client';
 import { formatCurrency, formatDate } from '../utils/format';
 import Layout from '../components/Layout';
 import StatCard from '../components/StatCard';
 import StatusBadge from '../components/StatusBadge';
 import DataTable from '../components/DataTable';
+import Pagination from '../components/Pagination';
+
+const EMPTY_FILTERS = { status: '', date_from: '', date_to: '', search: '' };
 
 export default function InvoicesPage() {
+  const navigate = useNavigate();
   const [rows, setRows] = useState([]);
-  const [count, setCount] = useState(0);
+  const [summary, setSummary] = useState({ count: 0, total_gross: 0, paid_gross: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [page, setPage] = useState(1);
+
+  // Zmiana filtra zawsze wraca na pierwszą stronę wyników
+  const updateFilter = (key, value) => {
+    setFilters((prev) => ({ ...prev, [key]: value }));
+    setPage(1);
+  };
 
   async function loadData() {
     setLoading(true);
     setError('');
     try {
-      const [invData, conData] = await Promise.all([
-        apiFetch('/api/invoices/'),
-        apiFetch('/api/contractors/'),
-      ]);
-
-      const contractorMap = {};
-      (conData.results || []).forEach((c) => {
-        contractorMap[c.id] = c.name;
+      const params = new URLSearchParams();
+      Object.entries(filters).forEach(([key, value]) => {
+        if (value) params.append(key, value);
       });
+      const filterQuery = params.toString();
+      params.append('page', page);
 
-      const mapped = (invData.results || []).map((inv) => ({
-        ...inv,
-        contractor_name: contractorMap[inv.contractor] || `ID: ${inv.contractor}`,
-      }));
-
-      setRows(mapped);
-      setCount(invData.count ?? mapped.length);
+      // Lista to jedna strona; kafelki liczy serwer ze wszystkich faktur spełniających filtry
+      const [listData, sumData] = await Promise.all([
+        apiFetch(`/api/invoices/?${params.toString()}`),
+        apiFetch(`/api/invoices/summary/${filterQuery ? `?${filterQuery}` : ''}`),
+      ]);
+      setRows(listData.results || []);
+      setSummary(sumData);
     } catch (err) {
-      setError(err.message);
+      // Po usunięciu ostatniej pozycji ze strony API zwraca 404 – wracamy na początek
+      if (err.status === 404 && page > 1) setPage(1);
+      else setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -53,25 +67,32 @@ export default function InvoicesPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [filters.status, filters.date_from, filters.date_to, filters.search, page]);
 
-  // Akcja wystawienia faktury (nadaje numer po stronie serwera)
-  const handleIssue = async (id) => {
+  const runAction = async (action) => {
+    setError('');
     try {
-      await apiPost(`/api/invoices/${id}/issue/`);
+      await action();
       await loadData();
     } catch (err) {
       setError(err.message);
     }
   };
 
-  // Akcja oznaczenia faktury jako opłaconej
-  const handleMarkPaid = async (id) => {
-    try {
-      await apiPost(`/api/invoices/${id}/mark-paid/`);
-      await loadData();
-    } catch (err) {
-      setError(err.message);
+  // Wystawienie nadaje numer po stronie serwera i jest nieodwracalne – wymaga potwierdzenia
+  const handleIssue = (invoice) => {
+    const ok = window.confirm(
+      `Wystawić fakturę dla „${invoice.buyer_name_snapshot}” na ${formatCurrency(invoice.total_gross)}?\n\n` +
+        'Po wystawieniu faktura otrzyma numer i nie będzie można jej edytować ani usunąć.'
+    );
+    if (ok) runAction(() => apiPost(`/api/invoices/${invoice.id}/issue/`));
+  };
+
+  const handleMarkPaid = (id) => runAction(() => apiPost(`/api/invoices/${id}/mark-paid/`));
+
+  const handleDelete = (id) => {
+    if (window.confirm('Czy na pewno chcesz usunąć ten szkic faktury?')) {
+      runAction(() => apiDelete(`/api/invoices/${id}/`));
     }
   };
 
@@ -84,24 +105,16 @@ export default function InvoicesPage() {
     }
   };
 
-  const totalGross = rows.reduce((sum, r) => sum + Number(r.total_gross || 0), 0);
-  const paidGross = rows
-    .filter((r) => r.status === 'paid')
-    .reduce((sum, r) => sum + Number(r.total_gross || 0), 0);
-
   const columns = [
     {
       key: 'invoice_number',
       label: 'Numer faktury',
       mono: true,
-      render: (r) =>
-        r.status === 'draft' || !r.invoice_number
-          ? '— (Szkic)'
-          : r.invoice_number,
+      render: (r) => r.invoice_number || '— (Szkic)',
     },
     { key: 'issue_date', label: 'Data wystawienia', render: (r) => formatDate(r.issue_date) },
     { key: 'due_date', label: 'Termin płatności', render: (r) => formatDate(r.due_date) },
-    { key: 'contractor_name', label: 'Kontrahent' },
+    { key: 'buyer_name_snapshot', label: 'Kontrahent' },
     { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
     {
       key: 'total_gross',
@@ -117,20 +130,29 @@ export default function InvoicesPage() {
       render: (r) => (
         <div className="row-actions">
           {r.status === 'draft' && (
-            <button
-              type="button"
-              className="btn-sm btn-outline"
-              onClick={() => handleIssue(r.id)}
-            >
-              <Send size={14} /> Wystaw
-            </button>
+            <>
+              <button type="button" className="btn-sm btn-outline" onClick={() => handleIssue(r)}>
+                <Send size={14} /> Wystaw
+              </button>
+              <button
+                type="button"
+                className="btn-sm btn-outline"
+                onClick={() => navigate(`/invoices/${r.id}/edit`)}
+              >
+                <Edit2 size={14} /> Edytuj
+              </button>
+              <button
+                type="button"
+                className="btn-icon-danger"
+                aria-label="Usuń szkic"
+                onClick={() => handleDelete(r.id)}
+              >
+                <Trash2 size={15} />
+              </button>
+            </>
           )}
           {r.status === 'issued' && (
-            <button
-              type="button"
-              className="btn-sm btn-success"
-              onClick={() => handleMarkPaid(r.id)}
-            >
+            <button type="button" className="btn-sm btn-success" onClick={() => handleMarkPaid(r.id)}>
               <Check size={14} /> Opłacona
             </button>
           )}
@@ -164,27 +186,77 @@ export default function InvoicesPage() {
       )}
 
       <section className="stats-grid">
-        <StatCard label="Liczba faktur" value={loading ? '...' : count} icon={FileText} variant="blue" />
+        <StatCard
+          label="Liczba faktur"
+          value={loading ? '...' : summary.count}
+          icon={FileText}
+          variant="blue"
+        />
         <StatCard
           label="Suma brutto"
-          value={loading ? '...' : formatCurrency(totalGross)}
+          value={loading ? '...' : formatCurrency(summary.total_gross)}
           icon={Banknote}
           variant="indigo"
         />
         <StatCard
           label="Opłacone brutto"
-          value={loading ? '...' : formatCurrency(paidGross)}
+          value={loading ? '...' : formatCurrency(summary.paid_gross)}
           icon={CheckCircle2}
           variant="emerald"
         />
+      </section>
+
+      <section className="panel-card filter-bar">
+        <div className="form-field">
+          <label htmlFor="inv-search">Szukaj</label>
+          <input
+            id="inv-search"
+            type="search"
+            placeholder="Numer, nazwa lub NIP nabywcy"
+            value={filters.search}
+            onChange={(e) => updateFilter('search', e.target.value)}
+          />
+        </div>
+        <div className="form-field">
+          <label htmlFor="inv-status">Status</label>
+          <select
+            id="inv-status"
+            value={filters.status}
+            onChange={(e) => updateFilter('status', e.target.value)}
+          >
+            <option value="">Wszystkie</option>
+            <option value="draft">Szkic</option>
+            <option value="issued">Wystawiona</option>
+            <option value="paid">Opłacona</option>
+          </select>
+        </div>
+        <div className="form-field">
+          <label htmlFor="inv-date-from">Wystawione od</label>
+          <input
+            id="inv-date-from"
+            type="date"
+            value={filters.date_from}
+            onChange={(e) => updateFilter('date_from', e.target.value)}
+          />
+        </div>
+        <div className="form-field">
+          <label htmlFor="inv-date-to">Wystawione do</label>
+          <input
+            id="inv-date-to"
+            type="date"
+            value={filters.date_to}
+            onChange={(e) => updateFilter('date_to', e.target.value)}
+          />
+        </div>
       </section>
 
       <DataTable
         columns={columns}
         rows={rows}
         loading={loading}
-        emptyMessage="Brak wystawionych faktur w bazie danych."
+        emptyMessage="Brak faktur spełniających kryteria filtrów."
       />
+      <Pagination page={page} count={summary.count} onChange={setPage} />
     </Layout>
   );
 }

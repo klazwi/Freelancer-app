@@ -7,6 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 
+from . import tax_config
 from .gus_service import GusBirService
 from .models import Contractor, Expense, Invoice, InvoiceItem, SellerProfile
 
@@ -155,6 +156,13 @@ class InvoiceSerializer(serializers.ModelSerializer):
                 "Edycja jest możliwa tylko dla faktury w stanie szkicu. "
                 "Wystawionej lub opłaconej faktury nie można zmieniać."
             )
+        # Przy PATCH brakujące daty bierzemy z zapisanej faktury
+        issue_date = attrs.get("issue_date", getattr(self.instance, "issue_date", None))
+        due_date = attrs.get("due_date", getattr(self.instance, "due_date", None))
+        if issue_date and due_date and due_date < issue_date:
+            raise serializers.ValidationError(
+                {"due_date": "Termin płatności nie może być wcześniejszy niż data wystawienia."}
+            )
         return attrs
 
     @transaction.atomic
@@ -240,6 +248,10 @@ class TaxEstimateQuerySerializer(YearQuerySerializer):
     form = serializers.ChoiceField(
         choices=["liniowy", "ryczalt"], help_text="Forma opodatkowania."
     )
+    zus = serializers.ChoiceField(
+        choices=list(tax_config.ZUS_SOCIAL_VARIANTS), required=False,
+        help_text="Wariant składek społecznych ZUS (domyślnie pełny ZUS).",
+    )
 
 
 class CategoryTotalsSerializer(serializers.Serializer):
@@ -249,6 +261,12 @@ class CategoryTotalsSerializer(serializers.Serializer):
     net = _money()
     vat = _money()
     gross = _money()
+
+
+class InvoiceSummarySerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    total_gross = _money(help_text="Suma brutto wszystkich faktur spełniających filtry.")
+    paid_gross = _money(help_text="Suma brutto faktur opłaconych.")
 
 
 class ExpenseSummarySerializer(serializers.Serializer):

@@ -41,11 +41,20 @@ export async function register(payload) {
   return data;
 }
 
-// Usunięcie tokenów z pamięci przeglądarki
+// Wylogowanie: token odświeżający trafia na czarną listę serwera, potem czyścimy przeglądarkę.
+// Tokeny usuwamy od razu – błąd sieci nie może zablokować wylogowania po stronie klienta.
 export function logout() {
+  const refresh = localStorage.getItem('refresh');
   localStorage.removeItem('access');
   localStorage.removeItem('refresh');
   profileCache = undefined;
+  if (!refresh) return Promise.resolve();
+  return fetch(`${API_URL}/api/auth/logout/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh }),
+    keepalive: true,
+  }).catch(() => {});
 }
 
 // Odświeżenie tokenu z blokadą równoległych wywołań
@@ -119,6 +128,23 @@ export async function apiRequest(path, options = {}, retry = true) {
 }
 
 export const apiFetch = (path) => apiRequest(path);
+
+// Rozmiar strony ustawiony w API (REST_FRAMEWORK.PAGE_SIZE)
+export const PAGE_SIZE = 20;
+
+// Pobiera wszystkie strony listy (np. kontrahenci do pola wyboru), idąc po polu "next"
+export async function apiFetchAll(path) {
+  const results = [];
+  let page = 1;
+  let data;
+  do {
+    const separator = path.includes('?') ? '&' : '?';
+    data = await apiRequest(`${path}${separator}page=${page}`);
+    results.push(...(data.results || []));
+    page += 1;
+  } while (data.next);
+  return results;
+}
 
 export const apiPost = (path, body = {}) =>
   apiRequest(path, {
