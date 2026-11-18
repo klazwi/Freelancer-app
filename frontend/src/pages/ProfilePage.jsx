@@ -77,8 +77,9 @@ export default function ProfilePage() {
         <div className="form-grid-3">
           {FIELDS.map((f) => (
             <div className="form-field" key={f.key}>
-              <label>{f.label}</label>
+              <label htmlFor={`profile-${f.key}`}>{f.label}</label>
               <input
+                id={`profile-${f.key}`}
                 type={f.type || 'text'}
                 value={form[f.key]}
                 placeholder={f.placeholder}

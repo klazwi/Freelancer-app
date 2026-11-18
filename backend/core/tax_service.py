@@ -14,15 +14,18 @@ def _round_gr(value):
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def _social(warnings):
+def _social(warnings, zus=None):
+    # Jawnie wybrany wariant ZUS ma pierwszeństwo przed kwotą domyślną
+    if zus is not None:
+        return tax_config.ZUS_SOCIAL_VARIANTS[zus]
     if tax_config.ZUS_SOCIAL_MONTHLY is None:
         warnings.append("Brak kwoty składek społecznych ZUS (TODO w tax_config.py) – przyjęto 0 zł.")
         return ZERO
     return tax_config.ZUS_SOCIAL_MONTHLY
 
 
-def _estimate_liniowy(revenue, costs, warnings):
-    social = _social(warnings)
+def _estimate_liniowy(revenue, costs, warnings, zus=None):
+    social = _social(warnings, zus)
     income = max(ZERO, revenue - costs - social)
 
     health = _round_gr(income * tax_config.HEALTH_RATE_LINIOWY)
@@ -64,8 +67,8 @@ def _ryczalt_health(ytd_revenue, warnings):
             )
 
 
-def _estimate_ryczalt(revenue, ytd_revenue, warnings):
-    social = _social(warnings)
+def _estimate_ryczalt(revenue, ytd_revenue, warnings, zus=None):
+    social = _social(warnings, zus)
     health = _ryczalt_health(ytd_revenue, warnings)
     health_deduction = (
         _round_gr(health * tax_config.RYCZALT_HEALTH_DEDUCTION_SHARE) if health is not None else ZERO
@@ -82,10 +85,11 @@ def _estimate_ryczalt(revenue, ytd_revenue, warnings):
     }
 
 
-def estimate_tax(form, revenue, costs, ytd_revenue, year):
+def estimate_tax(form, revenue, costs, ytd_revenue, year, zus=None):
     """
     Uproszczony miesięczny szacunek podatku i składek.
     revenue/costs – netto za miesiąc; ytd_revenue – przychód od początku roku (próg zdrowotnej na ryczałcie).
+    zus – klucz z tax_config.ZUS_SOCIAL_VARIANTS (None = kwota domyślna ZUS_SOCIAL_MONTHLY).
     Nie uwzględnia m.in. metody narastającej zaliczek, strat z lat ubiegłych ani ulg.
     """
     warnings = []
@@ -95,9 +99,9 @@ def estimate_tax(form, revenue, costs, ytd_revenue, year):
         )
 
     if form == "liniowy":
-        result = _estimate_liniowy(revenue, costs, warnings)
+        result = _estimate_liniowy(revenue, costs, warnings, zus)
     else:
-        result = _estimate_ryczalt(revenue, ytd_revenue, warnings)
+        result = _estimate_ryczalt(revenue, ytd_revenue, warnings, zus)
 
     burden = result["tax"] + result["social_contributions"] + (result["health_contribution"] or ZERO)
     result.update(

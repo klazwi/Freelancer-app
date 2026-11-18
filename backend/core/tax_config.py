@@ -2,9 +2,9 @@
 Parametry szacunku podatku dochodowego i składek dla jednoosobowej działalności (JDG).
 
 Wszystkie stawki i kwoty w jednym miejscu; widoki i tax_service.py nie zawierają liczb.
-Rok obowiązywania: TAX_CONFIG_YEAR. Wartości None oznaczają TODO – parametr wymaga
-uzupełnienia z oficjalnego źródła. Endpoint pomija wtedy dany element i zwraca ostrzeżenie
-zamiast liczyć na zgadywanych danych.
+Rok obowiązywania: TAX_CONFIG_YEAR – przy zmianie roku kwoty trzeba zaktualizować.
+Parametr ustawiony na None jest pomijany, a endpoint zwraca ostrzeżenie zamiast liczyć
+na zgadywanych danych.
 """
 from decimal import Decimal
 
@@ -39,23 +39,37 @@ RYCZALT_HEALTH_THRESHOLDS = (
 # Ryczałt: od przychodu odlicza się 50% zapłaconych składek zdrowotnych (zasada od 2022 r.).
 RYCZALT_HEALTH_DEDUCTION_SHARE = Decimal("0.50")
 
-# TODO: przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw w IV kwartale 2025 r.
+# Przeciętne miesięczne wynagrodzenie w sektorze przedsiębiorstw w IV kwartale 2025 r.
 # (komunikat Prezesa GUS ze stycznia 2026 r.) – podstawa składki zdrowotnej na ryczałcie w 2026 r.
-RYCZALT_AVERAGE_WAGE = None
+# Daje składki 498,35 zł / 830,58 zł / 1495,04 zł dla progów 60% / 100% / 180%.
+RYCZALT_AVERAGE_WAGE = Decimal("9228.64")
 
-# TODO: minimalna miesięczna składka zdrowotna na podatku liniowym w 2026 r.
-# (wynika z minimalnego wynagrodzenia na 2026 r. i zasad ustalania minimalnej podstawy).
-HEALTH_MIN_MONTHLY_LINIOWY = None
+# Minimalna miesięczna składka zdrowotna na podatku liniowym w 2026 r.:
+# 9% minimalnego wynagrodzenia (4806 zł) = 432,54 zł.
+HEALTH_MIN_MONTHLY_LINIOWY = Decimal("432.54")
 
-# TODO: roczny limit odliczenia składki zdrowotnej od dochodu na podatku liniowym w 2026 r.
-# (art. 30c ust. 2 ustawy o PIT; kwotę ogłasza minister finansów).
-HEALTH_DEDUCTION_LIMIT_LINIOWY_YEARLY = None
+# Roczny limit odliczenia składki zdrowotnej od dochodu na podatku liniowym w 2026 r.
+# (art. 30c ust. 2 ustawy o PIT; obwieszczenie Ministra Finansów z grudnia 2025 r.).
+HEALTH_DEDUCTION_LIMIT_LINIOWY_YEARLY = Decimal("14100.00")
 
 # --- Składki społeczne ZUS --------------------------------------------------------------
 
-# TODO: miesięczna suma składek społecznych (emerytalna, rentowa, wypadkowa, chorobowa, FP)
-# zależna od wariantu: ulga na start / preferencyjny ZUS / Mały ZUS Plus / pełny ZUS.
-ZUS_SOCIAL_MONTHLY = None
+# Miesięczna suma składek społecznych w 2026 r. zależnie od wariantu wybranego przez użytkownika.
+# - pelny: podstawa 5652 zł (60% prognozowanego przeciętnego wynagrodzenia 9420 zł):
+#   emerytalna 1103,27 + rentowa 452,16 + chorobowa 138,47 + wypadkowa 94,39 + FP 138,47.
+# - preferencyjny: podstawa 1441,80 zł (30% minimalnego wynagrodzenia), bez Funduszu Pracy:
+#   emerytalna 281,44 + rentowa 115,34 + chorobowa 35,32 + wypadkowa 24,08.
+# - ulga_na_start: przez pierwsze 6 miesięcy płacona jest tylko składka zdrowotna.
+# Uproszczenie: z dobrowolną składką chorobową; Mały ZUS Plus pominięto, bo jego podstawa
+# zależy od indywidualnego dochodu z poprzedniego roku.
+ZUS_SOCIAL_VARIANTS = {
+    "pelny": Decimal("1926.76"),
+    "preferencyjny": Decimal("456.18"),
+    "ulga_na_start": Decimal("0.00"),
+}
+
+# Wariant przyjmowany, gdy użytkownik nie wskaże innego.
+ZUS_SOCIAL_MONTHLY = ZUS_SOCIAL_VARIANTS["pelny"]
 
 # Zaokrąglenie podstawy opodatkowania i podatku do pełnych złotych
 # (art. 63 § 1 Ordynacji podatkowej: < 50 gr w dół, ≥ 50 gr w górę).

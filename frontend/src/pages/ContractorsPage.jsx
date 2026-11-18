@@ -5,6 +5,7 @@ import { getFieldError } from '../utils/format';
 import Layout from '../components/Layout';
 import StatCard from '../components/StatCard';
 import DataTable from '../components/DataTable';
+import Pagination from '../components/Pagination';
 
 // Pola zgodne z ContractorSerializer
 const EMPTY_FORM = {
@@ -19,6 +20,18 @@ const EMPTY_FORM = {
   province: '',
 };
 
+// Pola tekstowe formularza poza NIP (który ma przycisk GUS) i numerami budynku/lokalu
+const TEXT_FIELDS = [
+  { key: 'name', label: 'Nazwa firmy', required: true },
+  { key: 'regon', label: 'REGON' },
+  { key: 'street', label: 'Ulica' },
+];
+const ADDRESS_FIELDS = [
+  { key: 'postal_code', label: 'Kod pocztowy', required: true },
+  { key: 'city', label: 'Miasto', required: true },
+  { key: 'province', label: 'Województwo' },
+];
+
 const formatStreet = (r) => {
   const apt = r.apartment_number ? `/${r.apartment_number}` : '';
   return `${r.street || ''} ${r.building_number || ''}${apt}`.trim() || '—';
@@ -29,6 +42,8 @@ export default function ContractorsPage() {
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
 
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
@@ -38,12 +53,15 @@ export default function ContractorsPage() {
   async function loadData() {
     setLoading(true);
     try {
-      const data = await apiFetch('/api/contractors/');
-      const results = data.results || [];
-      setRows(results);
-      setCount(data.count ?? results.length);
+      const params = new URLSearchParams({ page });
+      if (search) params.append('search', search);
+      const data = await apiFetch(`/api/contractors/?${params.toString()}`);
+      setRows(data.results || []);
+      setCount(data.count);
     } catch (err) {
-      setError(err.message);
+      // Po usunięciu ostatniej pozycji ze strony API zwraca 404 – wracamy na początek
+      if (err.status === 404 && page > 1) setPage(1);
+      else setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -51,7 +69,7 @@ export default function ContractorsPage() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [search, page]);
 
   // Pobranie danych firmy z rejestru GUS po numerze NIP
   const handleGusLookup = async () => {
@@ -72,7 +90,7 @@ export default function ContractorsPage() {
         return next;
       });
     } catch (err) {
-      if (err.status === 400) setFieldErrors(err.fields);
+      if (err.status === 400) setFieldErrors({ nip: err.message });
       else setError(err.message);
     } finally {
       setGusLoading(false);
@@ -104,6 +122,7 @@ export default function ContractorsPage() {
     setForm(
       Object.fromEntries(Object.keys(EMPTY_FORM).map((key) => [key, row[key] || '']))
     );
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleDelete = async (id) => {
@@ -115,6 +134,22 @@ export default function ContractorsPage() {
       setError(err.message);
     }
   };
+
+  const renderField = (f) => (
+    <div className="form-field" key={f.key}>
+      <label htmlFor={`con-${f.key}`}>{f.label}</label>
+      <input
+        id={`con-${f.key}`}
+        type="text"
+        value={form[f.key]}
+        required={f.required}
+        onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+      />
+      {getFieldError(fieldErrors, f.key) && (
+        <small className="field-error">{getFieldError(fieldErrors, f.key)}</small>
+      )}
+    </div>
+  );
 
   const columns = [
     { key: 'name', label: 'Nazwa kontrahenta' },
@@ -131,7 +166,12 @@ export default function ContractorsPage() {
           <button type="button" className="btn-sm btn-outline" onClick={() => handleEdit(r)}>
             <Edit2 size={14} /> Edytuj
           </button>
-          <button type="button" className="btn-icon-danger" onClick={() => handleDelete(r.id)}>
+          <button
+            type="button"
+            className="btn-icon-danger"
+            aria-label="Usuń kontrahenta"
+            onClick={() => handleDelete(r.id)}
+          >
             <Trash2 size={15} />
           </button>
         </div>
@@ -155,7 +195,7 @@ export default function ContractorsPage() {
 
       <section className="stats-grid stats-grid-single">
         <StatCard
-          label="Zarejestrowani kontrahenci"
+          label={search ? 'Znalezieni kontrahenci' : 'Zarejestrowani kontrahenci'}
           value={loading ? '...' : count}
           icon={Users}
           variant="blue"
@@ -166,9 +206,10 @@ export default function ContractorsPage() {
         <h2>{editingId ? 'Edycja kontrahenta' : 'Dodaj kontrahenta'}</h2>
         <div className="form-grid-3">
           <div className="form-field">
-            <label>NIP</label>
+            <label htmlFor="con-nip">NIP</label>
             <div className="input-group-inline">
               <input
+                id="con-nip"
                 type="text"
                 value={form.nip}
                 onChange={(e) => setForm({ ...form, nip: e.target.value })}
@@ -189,47 +230,13 @@ export default function ContractorsPage() {
             )}
           </div>
 
-          <div className="form-field">
-            <label>Nazwa firmy</label>
-            <input
-              type="text"
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              required
-            />
-            {getFieldError(fieldErrors, 'name') && (
-              <small className="field-error">{getFieldError(fieldErrors, 'name')}</small>
-            )}
-          </div>
+          {TEXT_FIELDS.map(renderField)}
 
           <div className="form-field">
-            <label>REGON</label>
-            <input
-              type="text"
-              value={form.regon}
-              onChange={(e) => setForm({ ...form, regon: e.target.value })}
-            />
-            {getFieldError(fieldErrors, 'regon') && (
-              <small className="field-error">{getFieldError(fieldErrors, 'regon')}</small>
-            )}
-          </div>
-
-          <div className="form-field">
-            <label>Ulica</label>
-            <input
-              type="text"
-              value={form.street}
-              onChange={(e) => setForm({ ...form, street: e.target.value })}
-            />
-            {getFieldError(fieldErrors, 'street') && (
-              <small className="field-error">{getFieldError(fieldErrors, 'street')}</small>
-            )}
-          </div>
-
-          <div className="form-field">
-            <label>Nr budynku / nr lokalu</label>
+            <label htmlFor="con-building_number">Nr budynku / nr lokalu</label>
             <div className="input-group-inline">
               <input
+                id="con-building_number"
                 type="text"
                 placeholder="budynek"
                 value={form.building_number}
@@ -237,6 +244,7 @@ export default function ContractorsPage() {
               />
               <input
                 type="text"
+                aria-label="Nr lokalu"
                 placeholder="lokal"
                 value={form.apartment_number}
                 onChange={(e) => setForm({ ...form, apartment_number: e.target.value })}
@@ -251,40 +259,7 @@ export default function ContractorsPage() {
             )}
           </div>
 
-          <div className="form-field">
-            <label>Kod pocztowy</label>
-            <input
-              type="text"
-              value={form.postal_code}
-              onChange={(e) => setForm({ ...form, postal_code: e.target.value })}
-              required
-            />
-            {getFieldError(fieldErrors, 'postal_code') && (
-              <small className="field-error">{getFieldError(fieldErrors, 'postal_code')}</small>
-            )}
-          </div>
-
-          <div className="form-field">
-            <label>Miasto</label>
-            <input
-              type="text"
-              value={form.city}
-              onChange={(e) => setForm({ ...form, city: e.target.value })}
-              required
-            />
-            {getFieldError(fieldErrors, 'city') && (
-              <small className="field-error">{getFieldError(fieldErrors, 'city')}</small>
-            )}
-          </div>
-
-          <div className="form-field">
-            <label>Województwo</label>
-            <input
-              type="text"
-              value={form.province}
-              onChange={(e) => setForm({ ...form, province: e.target.value })}
-            />
-          </div>
+          {ADDRESS_FIELDS.map(renderField)}
 
           <div className="form-actions-bottom">
             <button type="submit" className="btn-inline-primary">
@@ -306,12 +281,29 @@ export default function ContractorsPage() {
         </div>
       </form>
 
+      <section className="panel-card filter-bar">
+        <div className="form-field">
+          <label htmlFor="con-search">Szukaj kontrahenta</label>
+          <input
+            id="con-search"
+            type="search"
+            placeholder="Nazwa lub NIP"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+          />
+        </div>
+      </section>
+
       <DataTable
         columns={columns}
         rows={rows}
         loading={loading}
-        emptyMessage="Brak zapisanych kontrahentów w bazie danych."
+        emptyMessage="Brak kontrahentów spełniających kryteria."
       />
+      <Pagination page={page} count={count} onChange={setPage} />
     </Layout>
   );
 }

@@ -44,6 +44,14 @@ export default function App() {
         }
       />
       <Route
+        path="/invoices/:id/edit"
+        element={
+          <PrivateRoute>
+            <InvoiceFormPage />
+          </PrivateRoute>
+        }
+      />
+      <Route
         path="/contractors"
         element={
           <PrivateRoute>

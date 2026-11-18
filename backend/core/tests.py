@@ -3,8 +3,10 @@ from datetime import date, timedelta
 from decimal import Decimal
 from unittest import mock
 
+import requests
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.db import connection
 from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APIClient
@@ -647,3 +649,165 @@ class TaxServiceTests(TestCase):
     def test_warns_when_config_year_differs(self):
         r = estimate_tax("liniowy", Decimal("0"), Decimal("0"), Decimal("0"), 2025)
         self.assertTrue(any("2026" in w for w in r["warnings"]))
+
+
+class TaxZusVariantTests(TestCase):
+    def test_explicit_variant_overrides_default_amount(self):
+        default = estimate_tax("liniowy", Decimal("10000"), Decimal("0"), Decimal("10000"), 2026)
+        start = estimate_tax("liniowy", Decimal("10000"), Decimal("0"), Decimal("10000"), 2026, "ulga_na_start")
+        self.assertEqual(default["social_contributions"], tax_config.ZUS_SOCIAL_VARIANTS["pelny"])
+        self.assertEqual(start["social_contributions"], Decimal("0.00"))
+        self.assertEqual(start["income"], Decimal("10000"))
+
+    def test_api_accepts_known_variant_and_rejects_unknown(self):
+        client = APIClient()
+        client.force_authenticate(User.objects.create_user("zus"))
+        url = "/api/dashboard/tax-estimate/?year=2026&month=1&form=liniowy&zus="
+        self.assertEqual(client.get(url + "preferencyjny").data["social_contributions"], "456.18")
+        self.assertEqual(client.get(url + "nieznany").status_code, 400)
+
+
+class InvoiceListTests(ApiTestCase):
+    def post_invoice(self, issue_date, price="100.00"):
+        res = self.client_a.post("/api/invoices/", {
+            "contractor": self.contractor_a.pk, "issue_date": issue_date, "sale_date": issue_date,
+            "due_date": issue_date,
+            "items": [{"name": "Usługa", "quantity": "1", "unit_net_price": price, "vat_rate": 23}],
+        }, format="json")
+        self.assertEqual(res.status_code, 201, res.data)
+        return res.data["id"]
+
+    def setUp(self):
+        super().setUp()
+        self.january = self.post_invoice("2026-01-10")
+        self.march = self.post_invoice("2026-03-10", price="200.00")
+        self.may_draft = self.post_invoice("2026-05-10", price="400.00")
+        self.client_a.post(f"/api/invoices/{self.january}/issue/")
+        self.client_a.post(f"/api/invoices/{self.march}/issue/")
+        self.client_a.post(f"/api/invoices/{self.march}/mark-paid/")
+
+    def ids(self, query):
+        return [row["id"] for row in self.client_a.get(f"/api/invoices/{query}").data["results"]]
+
+    def test_filter_by_status_and_date_range(self):
+        self.assertEqual(self.ids("?status=draft"), [self.may_draft])
+        self.assertEqual(self.ids("?date_from=2026-02-01&date_to=2026-04-30"), [self.march])
+
+    def test_search_by_number_and_buyer(self):
+        self.assertEqual(self.ids("?search=FV/2026/002"), [self.march])
+        self.assertEqual(len(self.ids("?search=Firma a")), 3)
+        self.assertEqual(self.ids("?search=nie-ma-takiej"), [])
+
+    def test_ordering_by_total_gross(self):
+        self.assertEqual(self.ids("?ordering=total_gross"), [self.january, self.march, self.may_draft])
+
+    def test_summary_counts_all_filtered_invoices(self):
+        res = self.client_a.get("/api/invoices/summary/")
+        self.assertEqual(res.data, {"count": 3, "total_gross": "861.00", "paid_gross": "246.00"})
+        res = self.client_a.get("/api/invoices/summary/?status=draft")
+        self.assertEqual(res.data, {"count": 1, "total_gross": "492.00", "paid_gross": "0.00"})
+        self.assertEqual(self.client_b.get("/api/invoices/summary/").data["count"], 0)
+
+    def test_due_date_cannot_precede_issue_date(self):
+        res = self.client_a.post("/api/invoices/", {
+            "contractor": self.contractor_a.pk, "issue_date": "2026-06-10", "sale_date": "2026-06-10",
+            "due_date": "2026-06-09",
+        }, format="json")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("due_date", res.data)
+        # PATCH samej daty wystawienia też jest sprawdzany względem zapisanego terminu
+        res = self.client_a.patch(
+            f"/api/invoices/{self.may_draft}/", {"issue_date": "2026-05-11"}, format="json"
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("due_date", res.data)
+
+    def test_contractor_search(self):
+        other = make_contractor(self.user_a, nip="7740001454")
+        Contractor.objects.filter(pk=other.pk).update(name="Inna Spółka")
+        res = self.client_a.get("/api/contractors/?search=Inna")
+        self.assertEqual([c["nip"] for c in res.data["results"]], ["7740001454"])
+
+
+class AuthSecurityTests(TestCase):
+    PASSWORD = "Bardzo-Dlugie-Haslo-91"
+
+    def setUp(self):
+        # Licznik throttlingu jest w cache – czyścimy go, żeby testy logowania nie wpływały na siebie
+        cache.clear()
+        self.addCleanup(cache.clear)
+        User.objects.create_user("auth", password=self.PASSWORD)
+
+    def login(self, password=None):
+        return APIClient().post(
+            "/api/auth/token/", {"username": "auth", "password": password or self.PASSWORD}, format="json"
+        )
+
+    def test_login_is_throttled_after_10_attempts_per_minute(self):
+        for _ in range(10):
+            self.assertEqual(self.login(password="zle-haslo").status_code, 401)
+        res = self.login()
+        self.assertEqual(res.status_code, 429)
+        self.assertIn("Retry-After", res)
+
+    def test_logout_blacklists_refresh_token(self):
+        refresh = self.login().data["refresh"]
+        client = APIClient()
+        self.assertEqual(client.post("/api/auth/logout/", {"refresh": refresh}, format="json").status_code, 200)
+        res = client.post("/api/auth/token/refresh/", {"refresh": refresh}, format="json")
+        self.assertEqual(res.status_code, 401)
+
+
+def gus_response(body=""):
+    return mock.Mock(text=body, raise_for_status=mock.Mock())
+
+
+GUS_LOGIN = "<ZalogujResult>sid-123</ZalogujResult>"
+GUS_FOUND = (
+    "<DaneSzukajPodmiotyResult>&lt;root&gt;&lt;dane&gt;"
+    "&lt;Regon&gt;012100784&lt;/Regon&gt;&lt;Nip&gt;5261040828&lt;/Nip&gt;"
+    "&lt;Nazwa&gt;GŁÓWNY URZĄD STATYSTYCZNY&lt;/Nazwa&gt;"
+    "&lt;Wojewodztwo&gt;MAZOWIECKIE&lt;/Wojewodztwo&gt;&lt;Miejscowosc&gt;Warszawa&lt;/Miejscowosc&gt;"
+    "&lt;KodPocztowy&gt;00-925&lt;/KodPocztowy&gt;&lt;Ulica&gt;ul. Test-Krucza&lt;/Ulica&gt;"
+    "&lt;NrNieruchomosci&gt;208&lt;/NrNieruchomosci&gt;&lt;NrLokalu&gt;&lt;/NrLokalu&gt;"
+    "&lt;/dane&gt;&lt;/root&gt;</DaneSzukajPodmiotyResult>"
+)
+GUS_EMPTY = "<DaneSzukajPodmiotyResult></DaneSzukajPodmiotyResult>"
+
+
+class GusBirServiceTests(ApiTestCase):
+    # Usługa GUS jest podmieniona – testy nie wychodzą do sieci
+    URL = "/api/contractors/gus-lookup/?nip=5261040828"
+
+    def gus_replies(self, *bodies):
+        return mock.patch("core.gus_service.requests.post", side_effect=[gus_response(b) for b in bodies])
+
+    def test_returns_company_data(self):
+        with self.gus_replies(GUS_LOGIN, GUS_FOUND, "") as post:
+            res = self.client_a.get(self.URL)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["name"], "GŁÓWNY URZĄD STATYSTYCZNY")
+        self.assertEqual(res.data["regon"], "012100784")
+        self.assertEqual(res.data["building_number"], "208")
+        self.assertEqual(res.data["apartment_number"], "")
+        # Zaloguj, DaneSzukajPodmioty, Wyloguj – sesja GUS jest zawsze zamykana
+        self.assertEqual(post.call_count, 3)
+
+    def test_unknown_company_gives_404(self):
+        with self.gus_replies(GUS_LOGIN, GUS_EMPTY, "") as post:
+            res = self.client_a.get(self.URL)
+        self.assertEqual(res.status_code, 404)
+        self.assertIn("5261040828", res.data["detail"])
+        self.assertEqual(post.call_count, 3)
+
+    def test_connection_error_gives_502(self):
+        with mock.patch("core.gus_service.requests.post", side_effect=requests.ConnectionError("brak sieci")):
+            res = self.client_a.get(self.URL)
+        self.assertEqual(res.status_code, 502)
+        self.assertIn("GUS", res.data["detail"])
+
+    def test_invalid_nip_does_not_call_gus(self):
+        with mock.patch("core.gus_service.requests.post") as post:
+            res = self.client_a.get("/api/contractors/gus-lookup/?nip=1234567890")
+        self.assertEqual(res.status_code, 400)
+        post.assert_not_called()
