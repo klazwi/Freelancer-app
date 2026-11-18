@@ -1,0 +1,18 @@
+# Wariant produkcyjny frontendu – nakłada się na docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Zamiast serwera deweloperskiego Vite frontend jest budowany (npm run build)
+# i serwowany jako pliki statyczne przez nginx.
+services:
+  frontend:
+    image: freelancer-frontend:prod
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+    # Usunięcie ustawień trybu deweloperskiego z docker-compose.yml
+    working_dir: !reset null
+    command: !reset null
+    volumes: !reset []
+    environment: !reset {}
+    ports: !override
+      - "3000:80"
