@@ -10,8 +10,29 @@ import {
   Building2,
   Mail,
   Phone,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { getSellerProfile, logout } from '../api/client';
+import { applyTheme, getTheme } from '../utils/theme';
+
+// Przełącznik motywu: w trybie ciemnym pokazuje słońce (przejście na jasny), w jasnym księżyc
+function ThemeToggle() {
+  const [theme, setTheme] = useState(getTheme);
+
+  const toggle = () => {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    setTheme(next);
+  };
+
+  const label = theme === 'dark' ? 'Włącz tryb jasny' : 'Włącz tryb ciemny';
+  return (
+    <button type="button" onClick={toggle} className="theme-toggle" title={label} aria-label={label}>
+      {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+    </button>
+  );
+}
 
 // Sekcja "O mnie": dane firmy z /api/profile/ (model SellerProfile)
 function AboutMe() {
@@ -103,10 +124,13 @@ export default function Layout({ children }) {
 
         <AboutMe />
 
-        <button onClick={handleLogout} className="sidebar-logout">
-          <LogOut size={18} />
-          <span>Wyloguj</span>
-        </button>
+        <div className="sidebar-footer">
+          <button onClick={handleLogout} className="sidebar-logout">
+            <LogOut size={18} />
+            <span>Wyloguj</span>
+          </button>
+          <ThemeToggle />
+        </div>
       </aside>
 
       <main className="main-content">{children}</main>

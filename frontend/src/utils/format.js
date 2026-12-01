@@ -31,3 +31,14 @@ export function getFieldError(fieldsObj, fieldName) {
   if (typeof val === 'string') return val;
   return JSON.stringify(val);
 }
+
+// Kod pocztowy: tylko cyfry, myślnik wstawiany automatycznie zaraz po dwóch pierwszych (00-000).
+// `previous` to poprzednia wartość pola – przy kasowaniu myślnik nie jest dopisywany ponownie,
+// więc "12-" da się usunąć klawiszem Backspace.
+export function formatPostalCode(value, previous = '') {
+  const digits = String(value).replace(/\D/g, '').slice(0, 5);
+  const isDeleting = String(value).length < String(previous).length;
+  if (digits.length > 2) return `${digits.slice(0, 2)}-${digits.slice(2)}`;
+  if (digits.length === 2 && !isDeleting) return `${digits}-`;
+  return digits;
+}

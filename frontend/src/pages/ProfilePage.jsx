@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { getSellerProfile, saveSellerProfile } from '../api/client';
-import { getFieldError } from '../utils/format';
+import { formatPostalCode, getFieldError } from '../utils/format';
 import Layout from '../components/Layout';
 
 // Pola zgodne z SellerProfileSerializer
@@ -11,7 +11,7 @@ const FIELDS = [
   { key: 'street', label: 'Ulica' },
   { key: 'building_number', label: 'Nr budynku' },
   { key: 'apartment_number', label: 'Nr lokalu' },
-  { key: 'postal_code', label: 'Kod pocztowy', required: true, placeholder: '00-000' },
+  { key: 'postal_code', label: 'Kod pocztowy', required: true, placeholder: '00-000', format: formatPostalCode, maxLength: 6, inputMode: 'numeric' },
   { key: 'city', label: 'Miasto', required: true },
   { key: 'bank_account', label: 'Numer konta (NRB)', placeholder: '26 cyfr, opcjonalnie z PL' },
   { key: 'email', label: 'E-mail', type: 'email' },
@@ -84,8 +84,10 @@ export default function ProfilePage() {
                 value={form[f.key]}
                 placeholder={f.placeholder}
                 required={f.required}
+                maxLength={f.maxLength}
+                inputMode={f.inputMode}
                 disabled={loading}
-                onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+                onChange={(e) => setForm({ ...form, [f.key]: f.format ? f.format(e.target.value, form[f.key]) : e.target.value })}
               />
               {getFieldError(fieldErrors, f.key) && (
                 <small className="field-error">{getFieldError(fieldErrors, f.key)}</small>
