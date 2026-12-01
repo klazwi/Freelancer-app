@@ -217,3 +217,18 @@ SPECTACULAR_SETTINGS = {
     'TITLE': 'API zarządzania finansami freelancera',
     'VERSION': '1.0.0',
 }
+
+
+# Wdrożenie produkcyjne za reverse proxy (Caddy) z HTTPS
+
+# Włączane zmienną środowiskową, więc lokalne środowisko deweloperskie działa bez zmian.
+# Bez tego panel admina za proxy odrzuca formularze (CSRF), bo Django widzi ruch jako http.
+if os.environ.get('BEHIND_HTTPS_PROXY', 'False').lower() in ('1', 'true', 'yes'):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    CSRF_TRUSTED_ORIGINS = [
+        origin.strip()
+        for origin in os.environ.get('CSRF_TRUSTED_ORIGINS', '').split(',')
+        if origin.strip()
+    ]
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
