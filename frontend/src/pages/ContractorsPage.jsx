@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Users, Search, Edit2, Trash2, AlertCircle } from 'lucide-react';
 import { apiFetch, apiPost, apiPatch, apiDelete } from '../api/client';
-import { getFieldError } from '../utils/format';
+import { formatPostalCode, getFieldError } from '../utils/format';
 import Layout from '../components/Layout';
 import StatCard from '../components/StatCard';
 import DataTable from '../components/DataTable';
@@ -27,7 +27,7 @@ const TEXT_FIELDS = [
   { key: 'street', label: 'Ulica' },
 ];
 const ADDRESS_FIELDS = [
-  { key: 'postal_code', label: 'Kod pocztowy', required: true },
+  { key: 'postal_code', label: 'Kod pocztowy', required: true, placeholder: '00-000', format: formatPostalCode, maxLength: 6, inputMode: 'numeric' },
   { key: 'city', label: 'Miasto', required: true },
   { key: 'province', label: 'Województwo' },
 ];
@@ -143,7 +143,10 @@ export default function ContractorsPage() {
         type="text"
         value={form[f.key]}
         required={f.required}
-        onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+        placeholder={f.placeholder}
+        maxLength={f.maxLength}
+        inputMode={f.inputMode}
+        onChange={(e) => setForm({ ...form, [f.key]: f.format ? f.format(e.target.value, form[f.key]) : e.target.value })}
       />
       {getFieldError(fieldErrors, f.key) && (
         <small className="field-error">{getFieldError(fieldErrors, f.key)}</small>

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Wallet, AlertCircle } from 'lucide-react';
 import { login, register } from '../api/client';
-import { getFieldError } from '../utils/format';
+import { formatPostalCode, getFieldError } from '../utils/format';
 
 // Dane logowania (User)
 const ACCOUNT_FIELDS = [
@@ -19,7 +19,7 @@ const COMPANY_FIELDS = [
   { key: 'street', label: 'Ulica', wide: true },
   { key: 'building_number', label: 'Nr budynku' },
   { key: 'apartment_number', label: 'Nr lokalu' },
-  { key: 'postal_code', label: 'Kod pocztowy', required: true, placeholder: '00-000' },
+  { key: 'postal_code', label: 'Kod pocztowy', required: true, placeholder: '00-000', format: formatPostalCode, maxLength: 6, inputMode: 'numeric' },
   { key: 'city', label: 'Miasto', required: true },
   { key: 'phone', label: 'Telefon', type: 'tel' },
   { key: 'bank_account', label: 'Numer konta (NRB)', placeholder: '26 cyfr', wide: true },
@@ -74,8 +74,10 @@ export default function RegisterPage() {
         placeholder={f.placeholder}
         autoComplete={f.autoComplete}
         required={f.required}
+        maxLength={f.maxLength}
+        inputMode={f.inputMode}
         value={values[f.key]}
-        onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+        onChange={(e) => setValues({ ...values, [f.key]: f.format ? f.format(e.target.value, values[f.key]) : e.target.value })}
       />
       {getFieldError(fieldErrors, f.key) && (
         <small className="field-error">{getFieldError(fieldErrors, f.key)}</small>
