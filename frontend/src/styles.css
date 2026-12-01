@@ -665,8 +665,30 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 }
 
 .input-with-icon { position: relative; display: flex; align-items: center; }
-.input-icon { position: absolute; left: 0.85rem; color: var(--text-secondary); }
+.input-icon { position: absolute; left: 0.85rem; color: var(--text-secondary); z-index: 1; pointer-events: none; }
 .input-with-icon input { padding-left: 2.5rem; }
+
+/* Pole hasła z przyciskiem podglądu po prawej stronie */
+.password-input { position: relative; display: flex; align-items: center; width: 100%; }
+.password-input input { padding-right: 2.6rem; }
+.password-toggle {
+  position: absolute;
+  right: 0.4rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.password-toggle:hover { color: var(--text-primary); background-color: var(--hover-overlay); }
+.password-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Ukrycie wbudowanego przycisku podglądu hasła w Edge, żeby nie było dwóch ikon */
+.password-input input::-ms-reveal { display: none; }
 
 .btn-primary {
   width: 100%;
