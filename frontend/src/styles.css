@@ -25,10 +25,8 @@
   --login-bg: radial-gradient(circle at top, #1e293b 0%, #0b0f19 70%);
   --chart-grid: #1f2937;
   --chart-axis: #94a3b8;
-  /* Pola daty są jasne także w trybie ciemnym (czytelna ikona i kalendarz) */
-  --date-bg: #f8fafc;
-  --date-text: #0f172a;
-  --date-border: #cbd5e1;
+  /* Ikona kalendarza w polach daty: w trybie ciemnym odwracana na jasną */
+  --date-icon-filter: invert(1);
   color-scheme: dark;
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -55,7 +53,7 @@
   --login-bg: radial-gradient(circle at top, #e2e8f0 0%, #f1f5f9 70%);
   --chart-grid: #e2e8f0;
   --chart-axis: #475569;
-  --date-bg: #ffffff;
+  --date-icon-filter: none;
   color-scheme: light;
 }
 
@@ -361,19 +359,14 @@ input:focus, select:focus {
   border-color: var(--accent);
 }
 
-/* Pola daty (wydatki, filtry faktur, kreator faktury): w obu motywach jasne –
-   jasne tło, ciemny tekst, ciemna ikona i jasny wyskakujący kalendarz */
+/* Pola daty (wydatki, filtry faktur, kreator faktury) wyglądają jak pozostałe pola motywu.
+   Wyskakujący kalendarz jest zawsze jasny, a ikona kalendarza w trybie ciemnym jasna. */
 input[type='date'] {
   color-scheme: light;
-  background-color: var(--date-bg);
-  color: var(--date-text);
-  border-color: var(--date-border);
-}
-input[type='date']:focus {
-  border-color: var(--accent);
 }
 input[type='date']::-webkit-calendar-picker-indicator {
-  opacity: 0.75;
+  filter: var(--date-icon-filter);
+  opacity: 0.8;
   cursor: pointer;
 }
 input[type='date']::-webkit-calendar-picker-indicator:hover {
