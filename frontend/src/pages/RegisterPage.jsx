@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Wallet, AlertCircle } from 'lucide-react';
 import { login, register } from '../api/client';
 import { formatPostalCode, getFieldError } from '../utils/format';
+import PasswordInput from '../components/PasswordInput';
 
 // Dane logowania (User)
 const ACCOUNT_FIELDS = [
@@ -62,28 +63,36 @@ export default function RegisterPage() {
     }
   };
 
-  const renderField = (f, values, setValues, fieldErrors) => (
-    <div className={`form-field ${f.wide ? 'field-wide' : ''}`} key={f.key}>
-      <label htmlFor={`reg-${f.key}`}>
-        {f.label}
-        {f.required && <span className="required-mark"> *</span>}
-      </label>
-      <input
-        id={`reg-${f.key}`}
-        type={f.type || 'text'}
-        placeholder={f.placeholder}
-        autoComplete={f.autoComplete}
-        required={f.required}
-        maxLength={f.maxLength}
-        inputMode={f.inputMode}
-        value={values[f.key]}
-        onChange={(e) => setValues({ ...values, [f.key]: f.format ? f.format(e.target.value, values[f.key]) : e.target.value })}
-      />
-      {getFieldError(fieldErrors, f.key) && (
-        <small className="field-error">{getFieldError(fieldErrors, f.key)}</small>
-      )}
-    </div>
-  );
+  const renderField = (f, values, setValues, fieldErrors) => {
+    const inputProps = {
+      id: `reg-${f.key}`,
+      placeholder: f.placeholder,
+      autoComplete: f.autoComplete,
+      required: f.required,
+      maxLength: f.maxLength,
+      inputMode: f.inputMode,
+      value: values[f.key],
+      onChange: (e) => setValues({ ...values, [f.key]: f.format ? f.format(e.target.value, values[f.key]) : e.target.value }),
+    };
+
+    return (
+      <div className={`form-field ${f.wide ? 'field-wide' : ''}`} key={f.key}>
+        <label htmlFor={`reg-${f.key}`}>
+          {f.label}
+          {f.required && <span className="required-mark"> *</span>}
+        </label>
+        {/* Pola hasła z przyciskiem podglądu */}
+        {f.type === 'password' ? (
+          <PasswordInput {...inputProps} />
+        ) : (
+          <input {...inputProps} type={f.type || 'text'} />
+        )}
+        {getFieldError(fieldErrors, f.key) && (
+          <small className="field-error">{getFieldError(fieldErrors, f.key)}</small>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="login-page">

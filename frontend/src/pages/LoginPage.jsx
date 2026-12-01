@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { User, Lock, Wallet, AlertCircle } from 'lucide-react';
 import { login } from '../api/client';
+import PasswordInput from '../components/PasswordInput';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -62,9 +63,9 @@ export default function LoginPage() {
           <label htmlFor="password">Hasło</label>
           <div className="input-with-icon">
             <Lock size={18} className="input-icon" />
-            <input
+            <PasswordInput
               id="password"
-              type="password"
+              autoComplete="current-password"
               placeholder="Wpisz hasło..."
               value={password}
               onChange={(e) => setPassword(e.target.value)}
