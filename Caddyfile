@@ -1,0 +1,23 @@
+# Reverse proxy: automatyczny HTTPS (Let's Encrypt) dla domeny z zmiennej DOMAIN
+{$DOMAIN} {
+	encode gzip
+
+	# API i panel admina -> Django (gunicorn)
+	handle /api/* {
+		reverse_proxy backend:8000
+	}
+	handle /admin/* {
+		reverse_proxy backend:8000
+	}
+
+	# Pliki statyczne Django (CSS panelu admina) z wolumenu wspólnego z backendem
+	handle_path /static/* {
+		root * /srv/static
+		file_server
+	}
+
+	# Reszta -> frontend (React, nginx)
+	handle {
+		reverse_proxy frontend:80
+	}
+}

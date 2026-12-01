@@ -7,3 +7,5 @@ admin.txt
 *.sql
 graphify-out
 desktop.ini
+*.pem
+.env.production
