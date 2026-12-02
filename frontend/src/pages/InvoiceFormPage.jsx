@@ -53,6 +53,8 @@ export default function InvoiceFormPage() {
   const [fieldErrors, setFieldErrors] = useState({});
   const [generalError, setGeneralError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Faktura z adresu nie istnieje lub należy do innego użytkownika (API zwraca 404)
+  const [notFound, setNotFound] = useState(false);
 
   const fillForm = (invoice) => {
     setContractor(String(invoice.contractor));
@@ -90,7 +92,10 @@ export default function InvoiceFormPage() {
         if (invoice.status === 'draft') fillForm(invoice);
         else setSavedInvoice(invoice);
       })
-      .catch((err) => setGeneralError(err.message))
+      .catch((err) => {
+        if (err.status === 404) setNotFound(true);
+        else setGeneralError(err.message);
+      })
       .finally(() => setLoading(false));
   }, [editId]);
 
@@ -224,6 +229,28 @@ export default function InvoiceFormPage() {
         },
         items,
       };
+
+  // Brak faktury: bez formularza edycji, żeby nie dało się "zapisać" nieistniejącego szkicu
+  if (notFound) {
+    return (
+      <Layout>
+        <header className="page-header">
+          <h1>Nie znaleziono faktury</h1>
+        </header>
+        <section className="panel-card">
+          <div className="alert-error">
+            <AlertCircle size={18} />
+            <span>
+              Faktura o podanym numerze nie istnieje albo nie masz do niej dostępu.
+            </span>
+          </div>
+          <button type="button" className="btn-inline-primary" onClick={() => navigate('/invoices')}>
+            Wróć do listy faktur
+          </button>
+        </section>
+      </Layout>
+    );
+  }
 
   const title = savedInvoice
     ? 'Szczegóły zapisanej faktury'
