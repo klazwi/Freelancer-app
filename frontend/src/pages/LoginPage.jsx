@@ -19,7 +19,7 @@ export default function LoginPage() {
     try {
       await login(username, password);
       // Po zalogowaniu – panel główny, tak samo jak po rejestracji
-      navigate('/dashboard');
+      navigate('/panel-finansowy');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -81,7 +81,7 @@ export default function LoginPage() {
 
         <div className="login-divider"><span>Nie masz konta?</span></div>
 
-        <Link to="/register" className="btn-secondary-block">
+        <Link to="/rejestracja" className="btn-secondary-block">
           Zarejestruj się
         </Link>
       </form>

@@ -50,7 +50,7 @@ export default function RegisterPage() {
       await register({ username: account.username, password: account.password, company });
       // Po rejestracji od razu logujemy użytkownika
       await login(account.username, account.password);
-      navigate('/dashboard');
+      navigate('/panel-finansowy');
     } catch (err) {
       if (err.status === 400) {
         setErrors(err.fields);
@@ -127,7 +127,7 @@ export default function RegisterPage() {
         </button>
 
         <p className="login-switch">
-          Masz już konto? <Link to="/login">Zaloguj się</Link>
+          Masz już konto? <Link to="/logowanie">Zaloguj się</Link>
         </p>
       </form>
     </div>

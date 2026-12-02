@@ -50,7 +50,7 @@ function AboutMe() {
   if (profile === undefined) return null;
 
   return (
-    <Link to="/profile" className="sidebar-about" title="Edytuj dane firmy">
+    <Link to="/o-mnie" className="sidebar-about" title="Edytuj dane firmy">
       <span className="sidebar-about-title">O mnie</span>
       {profile ? (
         <>
@@ -78,7 +78,7 @@ export default function Layout({ children }) {
 
   const handleLogout = async () => {
     await logout();
-    navigate('/login');
+    navigate('/logowanie');
   };
 
   return (
@@ -88,33 +88,33 @@ export default function Layout({ children }) {
           <div className="brand-icon">
             <Wallet size={20} />
           </div>
-          <span>Finanse B2B</span>
+          <span>Panel Finansowy</span>
         </div>
 
         <nav className="sidebar-nav">
           <NavLink
-            to="/dashboard"
+            to="/panel-finansowy"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
           >
             <LayoutDashboard size={18} />
             <span>Dashboard</span>
           </NavLink>
           <NavLink
-            to="/invoices"
+            to="/faktury"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
           >
             <FileText size={18} />
             <span>Faktury</span>
           </NavLink>
           <NavLink
-            to="/expenses"
+            to="/wydatki"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
           >
             <Receipt size={18} />
             <span>Wydatki</span>
           </NavLink>
           <NavLink
-            to="/contractors"
+            to="/kontrahenci"
             className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}
           >
             <Users size={18} />

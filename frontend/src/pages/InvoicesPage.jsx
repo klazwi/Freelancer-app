@@ -137,7 +137,7 @@ export default function InvoicesPage() {
               <button
                 type="button"
                 className="btn-sm btn-outline"
-                onClick={() => navigate(`/invoices/${r.id}/edit`)}
+                onClick={() => navigate(`/faktury/${r.id}/edycja`)}
               >
                 <Edit2 size={14} /> Edytuj
               </button>
@@ -173,7 +173,7 @@ export default function InvoicesPage() {
           <h1>Faktury</h1>
           <p className="page-subtitle">Zestawienie wystawionych dokumentów sprzedaży</p>
         </div>
-        <Link to="/invoices/new" className="btn-inline-primary">
+        <Link to="/faktury/nowa" className="btn-inline-primary">
           <Plus size={18} /> Nowa faktura
         </Link>
       </header>
