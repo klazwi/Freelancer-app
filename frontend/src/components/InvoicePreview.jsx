@@ -1,4 +1,4 @@
-import { formatCurrency, formatDate } from '../utils/format';
+import { formatAmount, formatCurrency, formatDate } from '../utils/format';
 
 const PAYMENT_LABELS = {
   transfer: 'Przelew bankowy',
@@ -113,36 +113,38 @@ export default function InvoicePreview({
         </div>
       </section>
 
-      <table className="invoice-paper-table">
-        <thead>
-          <tr>
-            <th>Lp.</th>
-            <th>Nazwa towaru / usługi</th>
-            <th className="num">Ilość</th>
-            <th>J.m.</th>
-            <th className="num">Cena netto</th>
-            <th className="num">Wartość netto</th>
-            <th className="num">VAT</th>
-            <th className="num">Kwota VAT</th>
-            <th className="num">Wartość brutto</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, idx) => (
-            <tr key={r.id ?? idx}>
-              <td>{idx + 1}</td>
-              <td>{r.name || <span className="invoice-placeholder">—</span>}</td>
-              <td className="num">{r.quantity}</td>
-              <td>{r.unit || 'szt.'}</td>
-              <td className="num">{formatCurrency(r.unit_net_price)}</td>
-              <td className="num">{formatCurrency(r.net)}</td>
-              <td className="num">{r.vat_rate}%</td>
-              <td className="num">{formatCurrency(r.vat)}</td>
-              <td className="num">{formatCurrency(r.gross)}</td>
+      <div className="invoice-table-scroll">
+        <table className="invoice-paper-table">
+          <thead>
+            <tr>
+              <th>Lp.</th>
+              <th>Nazwa towaru / usługi</th>
+              <th className="num">Ilość</th>
+              <th>J.m.</th>
+              <th className="num">Cena netto</th>
+              <th className="num">Wartość netto</th>
+              <th className="num">VAT</th>
+              <th className="num">Kwota VAT</th>
+              <th className="num">Wartość brutto</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((r, idx) => (
+              <tr key={r.id ?? idx}>
+                <td>{idx + 1}</td>
+                <td>{r.name || <span className="invoice-placeholder">—</span>}</td>
+                <td className="num">{r.quantity}</td>
+                <td>{r.unit || 'szt.'}</td>
+                <td className="num">{formatAmount(r.unit_net_price)}</td>
+                <td className="num">{formatAmount(r.net)}</td>
+                <td className="num">{r.vat_rate}%</td>
+                <td className="num">{formatAmount(r.vat)}</td>
+                <td className="num">{formatAmount(r.gross)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       <div className="invoice-paper-summary">
         <table className="invoice-paper-table invoice-vat-table">

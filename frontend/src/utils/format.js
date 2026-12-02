@@ -4,6 +4,17 @@ const currencyFormatter = new Intl.NumberFormat('pl-PL', {
   minimumFractionDigits: 2,
 });
 
+const amountFormatter = new Intl.NumberFormat('pl-PL', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+// Kwota bez waluty np. "4500,00" – w tabelach faktury, tak jak w PDF (waluta w podsumowaniu)
+export function formatAmount(value) {
+  const num = Number(value);
+  return amountFormatter.format(Number.isNaN(num) ? 0 : num);
+}
+
 // Formatuje liczbę na kwotę np. "7 380,00 zł"
 export function formatCurrency(value) {
   const num = Number(value);
