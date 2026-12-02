@@ -18,7 +18,8 @@ export default function LoginPage() {
 
     try {
       await login(username, password);
-      navigate('/invoices');
+      // Po zalogowaniu – panel główny, tak samo jak po rejestracji
+      navigate('/dashboard');
     } catch (err) {
       setError(err.message);
     } finally {
