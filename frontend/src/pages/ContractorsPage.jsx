@@ -90,7 +90,8 @@ export default function ContractorsPage() {
         return next;
       });
     } catch (err) {
-      if (err.status === 400) setFieldErrors({ nip: err.message });
+      // Błędny NIP (400) i brak firmy w GUS (404) – komunikat pod polem NIP
+      if (err.status === 400 || err.status === 404) setFieldErrors({ nip: err.message });
       else setError(err.message);
     } finally {
       setGusLoading(false);

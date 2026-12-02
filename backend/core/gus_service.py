@@ -6,6 +6,9 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
+# Kod błędu GUS BIR 1.1: "Nie znaleziono podmiotu dla podanych kryteriów wyszukiwania"
+GUS_ERROR_NOT_FOUND = "4"
+
 
 class GusBirService:
     TEST_URL = "https://wyszukiwarkaregontest.stat.gov.pl/wsBIR/UslugaBIRzewnPubl.svc"
@@ -93,6 +96,21 @@ class GusBirService:
             def get_text(tag):
                 el = dane.find(tag)
                 return el.text.strip() if el is not None and el.text else ""
+
+            # Gdy GUS nie zwraca podmiotu, odpowiada blokiem <dane> z kodem błędu
+            # (np. ErrorCode 4 – nie znaleziono podmiotu dla podanego NIP) zamiast pustego wyniku.
+            error_code = get_text("ErrorCode")
+            if error_code == GUS_ERROR_NOT_FOUND:
+                raise LookupError(f"Nie znaleziono podmiotu o NIP {clean_nip} w bazie GUS.")
+            if error_code:
+                logger.warning(
+                    "GUS BIR 1.1 zwrócił błąd %s dla NIP %s: %s",
+                    error_code, clean_nip, get_text("ErrorMessagePl"),
+                )
+                raise RuntimeError(f"GUS BIR 1.1 zwrócił błąd {error_code}.")
+            # Zabezpieczenie: odpowiedź bez nazwy firmy nie nadaje się do uzupełnienia formularza
+            if not get_text("Nazwa"):
+                raise LookupError(f"Nie znaleziono podmiotu o NIP {clean_nip} w bazie GUS.")
 
             return {
                 "nip": get_text("Nip") or clean_nip,
