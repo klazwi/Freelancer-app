@@ -805,6 +805,14 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 .item-block { margin-bottom: 0.6rem; }
 .item-block .item-row { margin-bottom: 0.25rem; }
 
+/* Kreator w dwóch kolumnach (formularz + podgląd): węższe kolumny, więc nazwa pozycji
+   zajmuje cały wiersz, a ilość, cena, VAT i usuń są pod nią; kartka ma mniejszy margines */
+@media (min-width: 1201px) {
+  .invoice-editor .item-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 42px; }
+  .invoice-editor .item-row > :first-child { grid-column: 1 / -1; }
+  .invoice-editor .invoice-paper { padding: 1.5rem; }
+}
+
 /* Dokument faktury celowo jasny ("kartka papieru") niezależnie od motywu aplikacji */
 .invoice-paper {
   position: relative;
@@ -867,6 +875,11 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 .invoice-paper-table td { border: 1px solid #e5e7eb; padding: 0.35rem 0.45rem; text-align: left; }
 .invoice-paper-table th { background: #f3f4f6; font-weight: 600; font-size: 0.7rem; }
 .invoice-paper-table .num { text-align: right; white-space: nowrap; font-family: var(--font-mono); }
+/* Nagłówki kolumn liczbowych mogą się łamać ("Wartość / brutto"), kwoty w komórkach – nie */
+.invoice-paper-table th.num { white-space: normal; }
+/* Awaryjnie: gdy tabela pozycji nie zmieści się na kartce, przewija się zamiast być ucięta */
+.invoice-table-scroll { overflow-x: auto; margin-bottom: 1rem; }
+.invoice-table-scroll .invoice-paper-table { margin-bottom: 0; }
 .invoice-paper-summary {
   display: flex;
   justify-content: space-between;
