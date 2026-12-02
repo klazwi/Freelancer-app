@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Receipt, Banknote, AlertCircle, Edit2, Trash2 } from 'lucide-react';
+import { Receipt, Banknote, Wallet, Percent, AlertCircle, Edit2, Trash2 } from 'lucide-react';
 import { apiDelete, apiFetch, apiPatch, apiPost } from '../api/client';
 import { formatCurrency, formatDate, getFieldError } from '../utils/format';
 import Layout from '../components/Layout';
@@ -23,7 +23,7 @@ export default function ExpensesPage() {
   const today = new Date().toISOString().slice(0, 10);
 
   const [rows, setRows] = useState([]);
-  const [summary, setSummary] = useState({ count: 0, gross: 0 });
+  const [summary, setSummary] = useState({ count: 0, net: 0, vat: 0, gross: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -137,7 +137,14 @@ export default function ExpensesPage() {
       mono: true,
       render: (r) => formatCurrency(r.net_amount),
     },
-    { key: 'vat_rate', label: 'VAT', align: 'right', render: (r) => `${r.vat_rate}%` },
+    { key: 'vat_rate', label: 'Stawka VAT', align: 'right', render: (r) => `${r.vat_rate}%` },
+    {
+      key: 'vat_amount',
+      label: 'Kwota VAT',
+      align: 'right',
+      mono: true,
+      render: (r) => formatCurrency(r.vat_amount),
+    },
     {
       key: 'gross_amount',
       label: 'Brutto',
@@ -187,6 +194,19 @@ export default function ExpensesPage() {
           value={loading ? '...' : summary.count}
           icon={Receipt}
           variant="blue"
+        />
+        {/* Sumy liczone przez serwer (/api/expenses/summary/) dla wszystkich wydatków spełniających filtry */}
+        <StatCard
+          label="Suma netto"
+          value={loading ? '...' : formatCurrency(summary.net)}
+          icon={Wallet}
+          variant="emerald"
+        />
+        <StatCard
+          label="Suma VAT"
+          value={loading ? '...' : formatCurrency(summary.vat)}
+          icon={Percent}
+          variant="indigo"
         />
         <StatCard
           label="Suma kosztów brutto"
