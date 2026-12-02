@@ -104,7 +104,7 @@ export async function apiRequest(path, options = {}, retry = true) {
   if (res.status === 401 && retry) {
     if (await refreshAccessToken()) return apiRequest(path, options, false);
     logout();
-    window.location.href = '/login';
+    window.location.href = '/logowanie';
     throw new Error('Sesja wygasła');
   }
 

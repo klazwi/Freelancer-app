@@ -244,7 +244,7 @@ export default function InvoiceFormPage() {
               Faktura o podanym numerze nie istnieje albo nie masz do niej dostępu.
             </span>
           </div>
-          <button type="button" className="btn-inline-primary" onClick={() => navigate('/invoices')}>
+          <button type="button" className="btn-inline-primary" onClick={() => navigate('/faktury')}>
             Wróć do listy faktur
           </button>
         </section>
@@ -269,7 +269,7 @@ export default function InvoiceFormPage() {
               : 'Podgląd aktualizuje się na bieżąco; wiążące kwoty i numer nadaje serwer'}
           </p>
         </div>
-        <button type="button" className="btn-sm btn-outline" onClick={() => navigate('/invoices')}>
+        <button type="button" className="btn-sm btn-outline" onClick={() => navigate('/faktury')}>
           Powrót do listy
         </button>
       </header>
