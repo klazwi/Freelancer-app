@@ -773,6 +773,20 @@ GUS_FOUND = (
     "&lt;/dane&gt;&lt;/root&gt;</DaneSzukajPodmiotyResult>"
 )
 GUS_EMPTY = "<DaneSzukajPodmiotyResult></DaneSzukajPodmiotyResult>"
+# Prawdziwy format odpowiedzi GUS dla NIP z poprawną sumą kontrolną, którego nie ma w rejestrze
+GUS_NOT_FOUND = (
+    "<DaneSzukajPodmiotyResult>&lt;root&gt;&#xD;&lt;dane&gt;&#xD;"
+    "&lt;ErrorCode&gt;4&lt;/ErrorCode&gt;&#xD;"
+    "&lt;ErrorMessagePl&gt;Nie znaleziono podmiotu dla podanych kryteriów wyszukiwania.&lt;/ErrorMessagePl&gt;&#xD;"
+    "&lt;ErrorMessageEn&gt;No data found for the specified search criteria.&lt;/ErrorMessageEn&gt;&#xD;"
+    "&lt;Nip&gt;2043321812&lt;/Nip&gt;&#xD;"
+    "&lt;/dane&gt;&#xD;&lt;/root&gt;</DaneSzukajPodmiotyResult>"
+)
+GUS_OTHER_ERROR = (
+    "<DaneSzukajPodmiotyResult>&lt;root&gt;&lt;dane&gt;"
+    "&lt;ErrorCode&gt;7&lt;/ErrorCode&gt;&lt;ErrorMessagePl&gt;Brak sesji.&lt;/ErrorMessagePl&gt;"
+    "&lt;/dane&gt;&lt;/root&gt;</DaneSzukajPodmiotyResult>"
+)
 
 
 class GusBirServiceTests(ApiTestCase):
@@ -798,6 +812,20 @@ class GusBirServiceTests(ApiTestCase):
             res = self.client_a.get(self.URL)
         self.assertEqual(res.status_code, 404)
         self.assertIn("5261040828", res.data["detail"])
+        self.assertEqual(post.call_count, 3)
+
+    def test_nip_missing_in_registry_gives_404(self):
+        # NIP z poprawną sumą kontrolną, ale nieistniejący: GUS zwraca ErrorCode 4 zamiast danych
+        with self.gus_replies(GUS_LOGIN, GUS_NOT_FOUND, "") as post:
+            res = self.client_a.get("/api/contractors/gus-lookup/?nip=2043321812")
+        self.assertEqual(res.status_code, 404, res.data)
+        self.assertIn("2043321812", res.data["detail"])
+        self.assertEqual(post.call_count, 3)
+
+    def test_other_gus_error_gives_502(self):
+        with self.gus_replies(GUS_LOGIN, GUS_OTHER_ERROR, "") as post:
+            res = self.client_a.get(self.URL)
+        self.assertEqual(res.status_code, 502, res.data)
         self.assertEqual(post.call_count, 3)
 
     def test_connection_error_gives_502(self):
