@@ -898,9 +898,30 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 
 @media (max-width: 768px) {
   .app-shell { flex-direction: column; }
-  .sidebar { width: 100%; height: auto; position: static; flex-direction: row; justify-content: space-between; padding: 0.75rem 1rem; }
-  .sidebar-brand { border-bottom: none; margin-bottom: 0; padding: 0; }
-  .sidebar-nav { flex-direction: row; flex: initial; overflow-x: auto; }
+  /* Pasek u góry w dwóch wierszach: logo + wyloguj/motyw, pod spodem pełna nawigacja */
+  .sidebar {
+    width: 100%; height: auto; position: static;
+    flex-direction: row; flex-wrap: wrap; align-items: center;
+    justify-content: space-between; row-gap: 0.6rem;
+    padding: 0.75rem 1rem;
+  }
+  .sidebar-brand { order: 1; border-bottom: none; margin-bottom: 0; padding: 0; }
+  .sidebar-footer { order: 2; }
+  .sidebar-nav {
+    order: 3; flex: 1 1 100%; width: 100%;
+    flex-direction: row; justify-content: space-between; gap: 0.25rem;
+  }
+  .sidebar-nav .nav-item { flex: 1 1 0; justify-content: center; min-width: 0; padding: 0.55rem 0.4rem; }
   .sidebar-about { display: none; }
   .main-content { padding: 1.25rem 1rem; }
+  .page-header-flex { flex-wrap: wrap; }
 }
+
+/* Telefon: ikona nad podpisem, żeby cztery pozycje zmieściły się w jednym wierszu */
+@media (max-width: 480px) {
+  .sidebar-nav .nav-item { flex-direction: column; gap: 0.2rem; font-size: 0.72rem; padding: 0.45rem 0.2rem; }
+  .sidebar-logout { padding: 0.55rem 0.6rem; }
+}
+
+/* Pole wyboru (np. "Rok" w panelu) w etykiecie obok tekstu – nie ściska się do kilku znaków */
+.inline-label select { width: auto; min-width: 6.5rem; flex-shrink: 0; }
