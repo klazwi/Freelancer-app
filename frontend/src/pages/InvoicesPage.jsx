@@ -183,10 +183,12 @@ export default function InvoicesPage() {
               </button>
               <button
                 type="button"
-                className="btn-sm btn-outline"
+                className="btn-sm btn-outline btn-compact"
                 onClick={() => navigate(`/faktury/${r.id}/edycja`)}
+                aria-label="Edytuj szkic"
+                title="Edytuj szkic"
               >
-                <Edit2 size={14} /> Edytuj
+                <Edit2 size={14} aria-hidden="true" /> <span className="btn-label">Edytuj</span>
               </button>
               <button
                 type="button"
@@ -199,24 +201,39 @@ export default function InvoicesPage() {
             </>
           )}
           {r.status === 'issued' && (
-            <button type="button" className="btn-sm btn-success" onClick={() => handleMarkPaid(r.id)}>
-              <Check size={14} /> Opłacona
+            <button
+              type="button"
+              className="btn-sm btn-success btn-compact-narrow"
+              onClick={() => handleMarkPaid(r.id)}
+              aria-label="Oznacz jako opłaconą"
+              title="Oznacz jako opłaconą"
+            >
+              <Check size={14} aria-hidden="true" /> <span className="btn-label">Opłacona</span>
             </button>
           )}
           {r.status !== 'draft' && r.ksef_status !== 'accepted' && (
             <button
               type="button"
-              className="btn-sm btn-outline"
+              className="btn-sm btn-outline btn-compact"
               onClick={() => handleSendKsef(r)}
               disabled={sendingId !== null}
               aria-busy={sendingId === r.id}
+              aria-label={sendingId === r.id ? 'Wysyłanie do KSeF…' : 'Wyślij do KSeF'}
+              title="Wyślij do KSeF"
             >
-              <UploadCloud size={14} /> {sendingId === r.id ? 'Wysyłanie…' : 'Wyślij do KSeF'}
+              <UploadCloud size={14} aria-hidden="true" />{' '}
+              <span className="btn-label">{sendingId === r.id ? 'Wysyłanie…' : 'Wyślij do KSeF'}</span>
             </button>
           )}
           {r.status !== 'draft' && (
-            <button type="button" className="btn-sm btn-outline" onClick={() => handlePdf(r)}>
-              <Download size={14} /> PDF
+            <button
+              type="button"
+              className="btn-sm btn-outline btn-compact"
+              onClick={() => handlePdf(r)}
+              aria-label="Pobierz PDF"
+              title="Pobierz PDF"
+            >
+              <Download size={14} aria-hidden="true" /> <span className="btn-label">PDF</span>
             </button>
           )}
         </div>
