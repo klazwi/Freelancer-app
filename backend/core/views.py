@@ -14,7 +14,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
-from . import invoice_service, pdf_service
+from . import invoice_service, ksef_service, pdf_service
 from .filters import ExpenseFilter, InvoiceFilter
 from .gus_service import GusBirService
 from .invoice_service import InvalidInvoiceTransition
@@ -193,6 +193,34 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         response = HttpResponse(content, content_type="application/pdf")
         response["Content-Disposition"] = f'inline; filename="{pdf_service.pdf_filename(invoice)}"'
         return response
+
+    @extend_schema(
+        summary="Wysyłka faktury do KSeF (środowisko testowe MF)",
+        description=(
+            "Generuje XML FA(3), waliduje go względem XSD MF i wysyła w sesji online KSeF TEST. "
+            "Szkic, faktura już przyjęta, błąd walidacji, NIP sprzedawcy ≠ KSEF_NIP lub odrzucenie "
+            "przez KSeF → 400 (odrzucenie zapisuje `ksef_error`); integracja wyłączona → 503; "
+            "brak połączenia z KSeF → 502 (status bez zmian). Cudza faktura → 404."
+        ),
+        request=None,
+        responses={200: InvoiceSerializer, 400: OpenApiTypes.OBJECT, 502: OpenApiTypes.OBJECT,
+                   503: OpenApiTypes.OBJECT},
+    )
+    @action(detail=True, methods=["post"], url_path="send-ksef")
+    def send_ksef(self, request, pk=None):
+        invoice = self.get_object()
+        try:
+            invoice = ksef_service.send_invoice(invoice)
+        except ksef_service.KsefDisabledError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except ksef_service.KsefRejectedError as e:
+            return Response({"detail": f"KSeF odrzucił fakturę: {e}", "ksef_error": str(e)},
+                            status=status.HTTP_400_BAD_REQUEST)
+        except ksef_service.KsefError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except ksef_service.KsefConnectionError as e:
+            return Response({"detail": str(e)}, status=status.HTTP_502_BAD_GATEWAY)
+        return Response(self.get_serializer(invoice).data)
 
     def _transition(self, service_fn):
         try:

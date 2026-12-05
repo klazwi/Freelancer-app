@@ -603,6 +603,12 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 .badge-draft { background-color: rgba(148, 163, 184, 0.15); color: var(--neutral-text); }
 .badge-issued { background-color: rgba(245, 158, 11, 0.15); color: var(--warning-text); }
 .badge-paid { background-color: rgba(16, 185, 129, 0.15); color: var(--success-text); }
+.badge-ksef-rejected { background-color: rgba(239, 68, 68, 0.15); color: var(--danger-text); }
+
+/* Kolumna KSeF: status tekstowy + numer KSeF lub treść błędu pod odznaką */
+.ksef-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; max-width: 16rem; }
+.ksef-detail { font-size: 0.75rem; color: var(--text-secondary); word-break: break-all; }
+.ksef-detail-error { color: var(--danger-text); word-break: normal; }
 
 @keyframes pulse {
   0%, 100% { opacity: 0.4; }

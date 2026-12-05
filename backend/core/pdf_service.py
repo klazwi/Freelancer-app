@@ -1,3 +1,5 @@
+import base64
+import io
 from decimal import Decimal
 
 from django.template.loader import render_to_string
@@ -100,6 +102,25 @@ def format_bank_account(number):
     return " ".join(filter(None, [prefix] + groups))
 
 
+def qr_data_uri(text):
+    """Kod QR jako PNG osadzony w HTML (data URI) – WeasyPrint nie pobiera nic z sieci."""
+    import qrcode
+
+    buffer = io.BytesIO()
+    qrcode.make(text, border=2).save(buffer, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+def ksef_context(invoice):
+    # KOD I (weryfikacja faktury w KSeF) tylko dla faktur przyjętych przez KSeF
+    if invoice.ksef_status != "accepted" or not invoice.ksef_number:
+        return {}
+    from .ksef_service import verification_url
+
+    url = verification_url(invoice)
+    return {"ksef_url": url, "ksef_qr": qr_data_uri(url)}
+
+
 def build_context(invoice):
     if invoice.status not in PDF_STATUSES:
         raise InvoicePdfError("PDF można wygenerować tylko dla faktury wystawionej lub opłaconej.")
@@ -115,6 +136,7 @@ def build_context(invoice):
         "amount_words": amount_in_words(invoice.total_gross),
         "payment_method": invoice.get_payment_method_display(),
         "status": invoice.get_status_display(),
+        **ksef_context(invoice),
     }
 
 
