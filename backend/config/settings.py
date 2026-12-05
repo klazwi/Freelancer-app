@@ -44,6 +44,14 @@ ALLOWED_HOSTS = [
 GUS_SANDBOX = os.environ.get('GUS_SANDBOX', 'True').lower() in ('true', '1', 'yes')
 GUS_API_KEY = os.environ.get('GUS_API_KEY', 'abcde12345abcde12345')
 
+# KSeF 2.0 – obsługiwane jest wyłącznie środowisko TESTOWE Ministerstwa Finansów
+KSEF_ENABLED = os.environ.get('KSEF_ENABLED', 'False').lower() in ('true', '1', 'yes')
+KSEF_ENV = os.environ.get('KSEF_ENV', 'test').strip().lower()
+if KSEF_ENV != 'test':
+    raise ImproperlyConfigured("KSEF_ENV: obsługiwana jest tylko wartość 'test' (środowisko testowe MF).")
+# NIP kontekstu uwierzytelnienia w KSeF TEST – musi być równy NIP-owi sprzedawcy na fakturze
+KSEF_NIP = os.environ.get('KSEF_NIP', '').strip()
+
 
 # Application definition
 

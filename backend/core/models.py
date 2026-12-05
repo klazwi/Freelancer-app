@@ -148,6 +148,19 @@ class Invoice(SoftDeleteModel):
     )
     notes = models.TextField(blank=True, default="")
 
+    # Wynik wysyłki do KSeF (środowisko testowe MF) – zapisywany przez ksef_service
+    KSEF_STATUS_CHOICES = [
+        ("none", "Nie wysłano"),
+        ("accepted", "Przyjęta"),
+        ("rejected", "Odrzucona"),
+    ]
+    ksef_status = models.CharField(max_length=10, choices=KSEF_STATUS_CHOICES, default="none")
+    ksef_number = models.CharField(max_length=64, null=True, blank=True)
+    ksef_error = models.TextField(blank=True, default="")
+    ksef_sent_at = models.DateTimeField(null=True, blank=True)
+    # SHA-256 wysłanego XML w Base64URL bez "=" (używany w linku weryfikacyjnym KOD I)
+    ksef_xml_hash = models.CharField(max_length=64, blank=True, default="")
+
     class Meta:
         db_table = "invoices"
         verbose_name = "Faktura"

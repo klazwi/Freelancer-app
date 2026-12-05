@@ -839,3 +839,246 @@ class GusBirServiceTests(ApiTestCase):
             res = self.client_a.get("/api/contractors/gus-lookup/?nip=1234567890")
         self.assertEqual(res.status_code, 400)
         post.assert_not_called()
+
+
+# --- KSeF 2.0 (środowisko testowe MF) – bez dostępu do sieci ------------------------
+
+import re  # noqa: E402
+import xml.etree.ElementTree as ET  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from django.template.loader import render_to_string  # noqa: E402
+from django.test import override_settings  # noqa: E402
+from ksef2 import KSeFInvoiceRejectedError, KSeFTransportError  # noqa: E402
+
+from . import ksef_service  # noqa: E402
+from .fa3_service import FA3_SCHEMA, Fa3Error, build_fa3_xml, validate_fa3  # noqa: E402
+
+FA3_NS = {"fa": "http://crd.gov.pl/wzor/2025/06/25/13775/"}
+SELLER_NIP = "5260250274"  # NIP z make_seller_profile
+MIXED_ITEMS = [
+    {"name": "Programowanie", "quantity": "10", "unit": "godz.", "unit_net_price": "150.00", "vat_rate": 23},
+    {"name": "Hosting", "quantity": "1", "unit_net_price": "33.33", "vat_rate": 23},
+    {"name": "Szkolenie", "quantity": "2", "unit_net_price": "99.99", "vat_rate": 8},
+    {"name": "Książka", "quantity": "1", "unit_net_price": "49.90", "vat_rate": 5},
+    {"name": "Usługa 0%", "quantity": "1.5", "unit_net_price": "200.00", "vat_rate": 0},
+]
+
+
+def ksef_accepted(ksef_number="5260250274-20260301-0100A0B0C0D0-E1"):
+    return mock.patch.object(ksef_service, "_submit", return_value=SimpleNamespace(ksef_number=ksef_number))
+
+
+def ksef_rejected(code=450, description="Błąd weryfikacji semantyki dokumentu faktury",
+                  details=("Nieprawidłowy NIP nabywcy",)):
+    status = SimpleNamespace(status=SimpleNamespace(
+        code=code, description=description, details=list(details), extensions=None,
+    ))
+    return mock.patch.object(ksef_service, "_submit", side_effect=KSeFInvoiceRejectedError("REF-1", status))
+
+
+@override_settings(KSEF_ENABLED=True, KSEF_NIP=SELLER_NIP)
+class KsefTestCase(ApiTestCase):
+    def setUp(self):
+        super().setUp()
+        make_seller_profile(self.user_a)
+
+    def issued(self, items=None, contractor=None, **extra):
+        res = self.create_invoice(items=items, contractor=contractor)
+        self.assertEqual(res.status_code, 201, res.data)
+        if extra:
+            Invoice.objects.filter(pk=res.data["id"]).update(**extra)
+        return issue_invoice(Invoice.objects.get(pk=res.data["id"]))
+
+    def send(self, invoice, client=None):
+        return (client or self.client_a).post(f"/api/invoices/{invoice.pk}/send-ksef/")
+
+
+class Fa3XmlTests(KsefTestCase):
+    def parse(self, invoice):
+        xml = build_fa3_xml(invoice)
+        return xml, ET.fromstring(xml)
+
+    def test_xml_with_many_items_and_rates_is_valid_against_xsd(self):
+        invoice = self.issued(items=MIXED_ITEMS, sale_date=date(2026, 2, 27))
+        xml, root = self.parse(invoice)
+        self.assertTrue(FA3_SCHEMA.is_valid(xml.decode()))
+        self.assertEqual(root.find("fa:Fa/fa:P_2", FA3_NS).text, "FV/2026/001")
+        self.assertEqual(root.find("fa:Fa/fa:P_6", FA3_NS).text, "2026-02-27")
+        self.assertEqual(root.find("fa:Podmiot1/fa:DaneIdentyfikacyjne/fa:NIP", FA3_NS).text, SELLER_NIP)
+        self.assertEqual(root.find("fa:Podmiot2/fa:JST", FA3_NS).text, "2")
+        self.assertEqual(root.find("fa:Podmiot2/fa:GV", FA3_NS).text, "2")
+        rates = [r.text for r in root.findall("fa:Fa/fa:FaWiersz/fa:P_12", FA3_NS)]
+        self.assertEqual(rates, ["23", "23", "8", "5", "0 KR"])
+
+    def test_rate_totals_match_invoice_totals(self):
+        invoice = self.issued(items=MIXED_ITEMS)
+        _, root = self.parse(invoice)
+
+        def amount(field):
+            el = root.find(f"fa:Fa/fa:{field}", FA3_NS)
+            return Decimal(el.text) if el is not None else None
+
+        expected = {
+            "P_13_1": Decimal("1533.33"), "P_14_1": Decimal("352.67"),  # 1500 + 33.33; 345.00 + 7.67
+            "P_13_2": Decimal("199.98"), "P_14_2": Decimal("16.00"),
+            "P_13_3": Decimal("49.90"), "P_14_3": Decimal("2.50"),
+            "P_13_6_1": Decimal("300.00"),
+        }
+        self.assertEqual({f: amount(f) for f in expected}, expected)
+        self.assertEqual(amount("P_15"), invoice.total_gross)
+        self.assertEqual(sum(v for f, v in expected.items() if f.startswith("P_13")), invoice.total_net)
+        self.assertEqual(sum(v for f, v in expected.items() if f.startswith("P_14")), invoice.total_vat)
+        self.assertIsNone(root.find("fa:Fa/fa:P_6", FA3_NS))  # data sprzedaży = data wystawienia
+
+    def test_special_characters_are_escaped(self):
+        self.contractor_a.name = 'Kowalski & Syn <IT> "Sp. z o.o."'
+        self.contractor_a.save()
+        invoice = self.issued(items=[{"name": "Usługa <A&B>", "quantity": "1",
+                                      "unit_net_price": "10.00", "vat_rate": 23}])
+        xml, root = self.parse(invoice)
+        self.assertIn(b"Kowalski &amp; Syn &lt;IT&gt;", xml)
+        self.assertEqual(root.find("fa:Podmiot2/fa:DaneIdentyfikacyjne/fa:Nazwa", FA3_NS).text,
+                         'Kowalski & Syn <IT> "Sp. z o.o."')
+        self.assertEqual(root.find("fa:Fa/fa:FaWiersz/fa:P_7", FA3_NS).text, "Usługa <A&B>")
+
+    def test_invalid_xml_reports_field_name(self):
+        xml = build_fa3_xml(self.issued()).replace(b"<KodWaluty>PLN</KodWaluty>", b"<KodWaluty>XYZ</KodWaluty>")
+        with self.assertRaisesMessage(Fa3Error, "KodWaluty"):
+            validate_fa3(xml)
+
+    def test_xsd_error_returns_400_and_keeps_status(self):
+        invoice = self.issued()
+        with mock.patch("core.fa3_service.validate_fa3", side_effect=Fa3Error("pole P_2: błąd")), \
+                ksef_accepted() as submit:
+            res = self.send(invoice)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("P_2", res.data["detail"])
+        submit.assert_not_called()
+        self.assertEqual(Invoice.objects.get(pk=invoice.pk).ksef_status, "none")
+
+
+class KsefSendApiTests(KsefTestCase):
+    def test_accepted_saves_number_and_hash(self):
+        invoice = self.issued()
+        with ksef_accepted() as submit:
+            res = self.send(invoice)
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["ksef_status"], "accepted")
+        self.assertEqual(res.data["ksef_number"], "5260250274-20260301-0100A0B0C0D0-E1")
+        sent_xml = submit.call_args.args[0]
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.ksef_xml_hash, ksef_service.xml_hash(sent_xml))
+        self.assertEqual(invoice.ksef_error, "")
+        self.assertIsNotNone(invoice.ksef_sent_at)
+
+    def test_rejected_saves_error_and_returns_400(self):
+        invoice = self.issued()
+        with ksef_rejected():
+            res = self.send(invoice)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("Nieprawidłowy NIP nabywcy", res.data["ksef_error"])
+        invoice.refresh_from_db()
+        self.assertEqual(invoice.ksef_status, "rejected")
+        self.assertIn("450", invoice.ksef_error)
+        self.assertIsNone(invoice.ksef_number)
+
+    def test_rejected_invoice_can_be_sent_again(self):
+        invoice = self.issued()
+        with ksef_rejected():
+            self.send(invoice)
+        with ksef_accepted():
+            res = self.send(invoice)
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["ksef_error"], "")
+
+    def test_connection_error_returns_502_without_status_change(self):
+        invoice = self.issued()
+        error = KSeFTransportError("Connection refused", method="POST", path="/sessions/online")
+        with mock.patch.object(ksef_service, "_submit", side_effect=error):
+            res = self.send(invoice)
+        self.assertEqual(res.status_code, 502)
+        invoice.refresh_from_db()
+        self.assertEqual((invoice.ksef_status, invoice.ksef_sent_at), ("none", None))
+
+    def test_draft_returns_400(self):
+        draft_id = self.create_invoice().data["id"]
+        with ksef_accepted() as submit:
+            res = self.client_a.post(f"/api/invoices/{draft_id}/send-ksef/")
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("wystawioną", res.data["detail"])
+        submit.assert_not_called()
+
+    def test_already_accepted_returns_400(self):
+        invoice = self.issued()
+        with ksef_accepted():
+            self.assertEqual(self.send(invoice).status_code, 200)
+        with ksef_accepted() as submit:
+            res = self.send(invoice)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("już przyjęta", res.data["detail"])
+        submit.assert_not_called()
+
+    def test_other_users_invoice_returns_404(self):
+        invoice = self.issued()
+        with ksef_accepted() as submit:
+            res = self.send(invoice, client=self.client_b)
+        self.assertEqual(res.status_code, 404)
+        submit.assert_not_called()
+
+    @override_settings(KSEF_NIP="5261040828")
+    def test_seller_nip_different_from_ksef_nip_returns_400(self):
+        invoice = self.issued()
+        with ksef_accepted() as submit:
+            res = self.send(invoice)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("KSEF_NIP", res.data["detail"])
+        submit.assert_not_called()
+
+    @override_settings(KSEF_ENABLED=False)
+    def test_disabled_integration_returns_503(self):
+        with ksef_accepted() as submit:
+            res = self.send(self.issued())
+        self.assertEqual(res.status_code, 503)
+        submit.assert_not_called()
+
+    def test_ksef_fields_are_read_only_in_api(self):
+        draft_id = self.create_invoice().data["id"]
+        res = self.client_a.patch(f"/api/invoices/{draft_id}/",
+                                  {"ksef_status": "accepted", "ksef_number": "X"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual((res.data["ksef_status"], res.data["ksef_number"]), ("none", None))
+
+
+class KsefPdfTests(KsefTestCase):
+    def accepted(self):
+        invoice = self.issued()
+        with ksef_accepted("5260250274-20260301-ABCDEF123456-7F"):
+            self.assertEqual(self.send(invoice).status_code, 200)
+        return Invoice.objects.get(pk=invoice.pk)
+
+    def test_verification_url_format(self):
+        invoice = self.accepted()
+        url = ksef_service.verification_url(invoice)
+        self.assertRegex(
+            url, rf"^https://qr-test\.ksef\.mf\.gov\.pl/invoice/{SELLER_NIP}/01-03-2026/[A-Za-z0-9_-]{{43}}$"
+        )
+        self.assertNotIn("=", url)
+        self.assertEqual(ksef_service.xml_hash(b"abc"), "ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0")
+
+    def test_pdf_of_accepted_invoice_has_qr_and_ksef_number(self):
+        invoice = self.accepted()
+        context = build_context(invoice)
+        self.assertTrue(context["ksef_qr"].startswith("data:image/png;base64,"))
+        html = render_to_string("invoices/invoice_pdf.html", context)
+        self.assertIn("5260250274-20260301-ABCDEF123456-7F", html)
+        self.assertIn(context["ksef_url"], html)
+        res = self.client_a.get(f"/api/invoices/{invoice.pk}/pdf/")
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.content.startswith(b"%PDF"))
+
+    def test_pdf_of_unsent_invoice_has_no_qr(self):
+        context = build_context(self.issued())
+        self.assertNotIn("ksef_qr", context)
+        html = render_to_string("invoices/invoice_pdf.html", context)
+        self.assertIsNone(re.search(r"KSeF|data:image/png", html))

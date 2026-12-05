@@ -222,6 +222,8 @@ body {
 
 .main-content {
   flex: 1;
+  /* Element flex nie może rozpychać się szeroką tabelą – przewija ją .table-scroll */
+  min-width: 0;
   padding: 2rem 2.5rem;
   max-width: 1400px;
   width: 100%;
@@ -572,10 +574,14 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
   overflow: hidden;
 }
 
+/* Tabela dopasowuje się do własnej szerokości (sidebar + ekran), nie tylko do okna */
+.table-card { container-type: inline-size; }
 .table-scroll { overflow-x: auto; }
+.row-actions { flex-wrap: nowrap; }
+.row-actions .btn-sm { white-space: nowrap; }
 .data-table { width: 100%; border-collapse: collapse; }
 .data-table th, .data-table td {
-  padding: 0.9rem 1.25rem;
+  padding: 0.9rem 1.1rem;
   text-align: left;
   border-bottom: 1px solid var(--border-color);
   font-size: 0.92rem;
@@ -603,6 +609,14 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 .badge-draft { background-color: rgba(148, 163, 184, 0.15); color: var(--neutral-text); }
 .badge-issued { background-color: rgba(245, 158, 11, 0.15); color: var(--warning-text); }
 .badge-paid { background-color: rgba(16, 185, 129, 0.15); color: var(--success-text); }
+.badge-ksef-rejected { background-color: rgba(239, 68, 68, 0.15); color: var(--danger-text); }
+
+/* Kolumna KSeF: status tekstowy + numer KSeF lub treść błędu pod odznaką */
+.ksef-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; min-width: 9rem; max-width: 14rem; }
+.ksef-cell .status-badge { white-space: nowrap; }
+/* Numer KSeF łamie się tylko po myślnikach (NIP-data-…) */
+.ksef-detail { font-size: 0.72rem; line-height: 1.3; color: var(--text-secondary); }
+.ksef-detail-error { color: var(--danger-text); overflow-wrap: anywhere; }
 
 @keyframes pulse {
   0%, 100% { opacity: 0.4; }
@@ -938,3 +952,28 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 
 /* Pole wyboru (np. "Rok" w panelu) w etykiecie obok tekstu – nie ściska się do kilku znaków */
 .inline-label select { width: auto; min-width: 6.5rem; flex-shrink: 0; }
+
+/* Węższa tabela (laptop ~15"): mniejsze odstępy, przyciski pomocnicze jako ikony
+   (nazwa w aria-label i podpowiedzi title); podczas wysyłki etykieta „Wysyłanie…” wraca */
+@container (max-width: 1300px) {
+  .data-table th, .data-table td { padding: 0.8rem 0.7rem; }
+  .data-table th:first-child, .data-table td:first-child { padding-left: 1.1rem; }
+  .data-table th:last-child, .data-table td:last-child { padding-right: 1.1rem; }
+  .row-actions { gap: 0.4rem; }
+  .btn-compact { padding: 0.45rem 0.55rem; }
+  .btn-compact .btn-label { display: none; }
+  .btn-compact[aria-busy="true"] .btn-label { display: inline; }
+}
+
+/* Mały laptop (~1366 px): jeszcze ciaśniejsze komórki i węższa kolumna KSeF */
+@container (max-width: 1100px) {
+  .data-table th, .data-table td { padding: 0.75rem 0.5rem; font-size: 0.88rem; }
+  .ksef-cell { min-width: 0; max-width: 9.5rem; }
+  .ksef-detail { font-size: 0.68rem; }
+}
+
+/* Bardzo wąska tabela (np. 1280 px): także „Opłacona” jako sama ikona */
+@container (max-width: 1000px) {
+  .btn-compact-narrow { padding: 0.45rem 0.55rem; }
+  .btn-compact-narrow .btn-label { display: none; }
+}
