@@ -222,6 +222,8 @@ body {
 
 .main-content {
   flex: 1;
+  /* Element flex nie może rozpychać się szeroką tabelą – przewija ją .table-scroll */
+  min-width: 0;
   padding: 2rem 2.5rem;
   max-width: 1400px;
   width: 100%;
@@ -606,9 +608,11 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 .badge-ksef-rejected { background-color: rgba(239, 68, 68, 0.15); color: var(--danger-text); }
 
 /* Kolumna KSeF: status tekstowy + numer KSeF lub treść błędu pod odznaką */
-.ksef-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; max-width: 16rem; }
-.ksef-detail { font-size: 0.75rem; color: var(--text-secondary); word-break: break-all; }
-.ksef-detail-error { color: var(--danger-text); word-break: normal; }
+.ksef-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2rem; min-width: 9rem; max-width: 14rem; }
+.ksef-cell .status-badge { white-space: nowrap; }
+/* Numer KSeF łamie się tylko po myślnikach (NIP-data-…) */
+.ksef-detail { font-size: 0.72rem; line-height: 1.3; color: var(--text-secondary); }
+.ksef-detail-error { color: var(--danger-text); overflow-wrap: anywhere; }
 
 @keyframes pulse {
   0%, 100% { opacity: 0.4; }

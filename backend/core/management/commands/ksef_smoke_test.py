@@ -4,6 +4,14 @@ Nie jest uruchamiany w testach automatycznych. Wymaga KSEF_ENABLED=True, KSEF_EN
 i KSEF_NIP równego NIP-owi sprzedawcy z profilu. W środowisku testowym używaj wyłącznie
 danych fikcyjnych/zanonimizowanych.
 
+Środowisko TEST jest wspólne dla wszystkich: popularne „testowe” NIP-y (np. 1234563218)
+mają już faktury o numerach FV/RRRR/NNN, więc KSeF odrzuci je jako duplikat (kod 440).
+Użyj losowego, fikcyjnego NIP-u z poprawną sumą kontrolną.
+
+Zmienne można podać tylko dla jednego uruchomienia, bez edycji .env:
+
+    docker compose exec -e KSEF_ENABLED=True -e KSEF_NIP=<NIP> backend python manage.py ksef_smoke_test <id>
+
     docker compose exec backend python manage.py ksef_smoke_test <invoice_id>
 """
 
