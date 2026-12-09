@@ -71,6 +71,10 @@
     transform: rotate(-4deg);
   }
   .notes { margin-top: 10pt; color: #4b5563; }
+  .ksef { margin-top: 12pt; display: flex; align-items: center; gap: 10pt; }
+  .ksef img { width: 28mm; height: 28mm; }
+  .ksef .ksef-number { font-weight: bold; font-size: 8pt; margin-top: 2pt; }
+  .ksef .ksef-caption { color: #6b7280; font-size: 7pt; }
   .signatures { display: flex; justify-content: space-between; margin-top: 50pt; }
   .signature {
     width: 40%;
@@ -185,6 +189,19 @@
   </div>
 
   {% if invoice.notes %}<p class="notes">Uwagi: {{ invoice.notes }}</p>{% endif %}
+
+  {% if ksef_qr %}
+  <div class="ksef">
+    <div>
+      <img src="{{ ksef_qr }}" alt="Kod QR weryfikacji faktury w KSeF">
+      <div class="ksef-number">{{ invoice.ksef_number }}</div>
+    </div>
+    <div class="ksef-caption">
+      Faktura przyjęta w Krajowym Systemie e-Faktur (środowisko testowe MF).<br>
+      Zeskanuj kod, aby zweryfikować fakturę: {{ ksef_url }}
+    </div>
+  </div>
+  {% endif %}
 
   <div class="signatures">
     <div class="signature">Osoba upoważniona do odbioru</div>

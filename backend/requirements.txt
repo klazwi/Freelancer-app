@@ -9,5 +9,10 @@ python-dotenv>=1.0.1
 django-filter>=24.3
 drf-spectacular>=0.27.2
 bcrypt==5.0.0
+ksef2>=1.3,<2
+xmlschema>=3.4
+qrcode[pil]>=8.0
+# Strefy czasowe dla ksef2 (ZoneInfo "Europe/Warsaw"), gdy system ich nie dostarcza
+tzdata
 
 gunicorn>=23.0.0

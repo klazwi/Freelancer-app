@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+{% comment %}
+Faktura VAT w strukturze logicznej FA(3) (KSeF 2.0).
+Namespace, atrybuty KodFormularza i blok Adnotacje przepisane z oficjalnego przykładu MF
+(core/ksef/przyklad_FA3_MF.xml); kolejność elementów zgodna z core/ksef/schemat.xsd.
+Autoescape pozostaje włączony – znaki &, <, > w nazwach są zamieniane na encje XML.
+{% endcomment %}<Faktura xmlns:etd="http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/01/05/eD/DefinicjeTypy/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">
+	<Naglowek>
+		<KodFormularza kodSystemowy="FA (3)" wersjaSchemy="1-0E">FA</KodFormularza>
+		<WariantFormularza>3</WariantFormularza>
+		<DataWytworzeniaFa>{{ created_at }}</DataWytworzeniaFa>
+		<SystemInfo>{{ system_info }}</SystemInfo>
+	</Naglowek>
+	<Podmiot1>
+		<DaneIdentyfikacyjne>
+			<NIP>{{ seller.nip }}</NIP>
+			<Nazwa>{{ seller.name }}</Nazwa>
+		</DaneIdentyfikacyjne>
+		<Adres>
+			<KodKraju>PL</KodKraju>
+			<AdresL1>{{ seller_address.0 }}</AdresL1>{% if seller_address.1 %}
+			<AdresL2>{{ seller_address.1 }}</AdresL2>{% endif %}
+		</Adres>{% if seller.email or seller.phone %}
+		<DaneKontaktowe>{% if seller.email %}
+			<Email>{{ seller.email }}</Email>{% endif %}{% if seller.phone %}
+			<Telefon>{{ seller.phone }}</Telefon>{% endif %}
+		</DaneKontaktowe>{% endif %}
+	</Podmiot1>
+	<Podmiot2>
+		<DaneIdentyfikacyjne>
+			<NIP>{{ invoice.buyer_nip_snapshot }}</NIP>
+			<Nazwa>{{ invoice.buyer_name_snapshot }}</Nazwa>
+		</DaneIdentyfikacyjne>
+		<Adres>
+			<KodKraju>PL</KodKraju>
+			<AdresL1>{{ buyer_address.0 }}</AdresL1>{% if buyer_address.1 %}
+			<AdresL2>{{ buyer_address.1 }}</AdresL2>{% endif %}
+		</Adres>
+		<JST>2</JST>
+		<GV>2</GV>
+	</Podmiot2>
+	<Fa>
+		<KodWaluty>PLN</KodWaluty>
+		<P_1>{{ invoice.issue_date|date:"Y-m-d" }}</P_1>
+		<P_2>{{ invoice.invoice_number }}</P_2>{% if sale_date %}
+		<P_6>{{ sale_date|date:"Y-m-d" }}</P_6>{% endif %}{% for field, value in totals %}
+		<{{ field }}>{{ value }}</{{ field }}>{% endfor %}
+		<P_15>{{ total_gross }}</P_15>
+		<Adnotacje>
+			<P_16>2</P_16>
+			<P_17>2</P_17>
+			<P_18>2</P_18>
+			<P_18A>2</P_18A>
+			<Zwolnienie>
+				<P_19N>1</P_19N>
+			</Zwolnienie>
+			<NoweSrodkiTransportu>
+				<P_22N>1</P_22N>
+			</NoweSrodkiTransportu>
+			<P_23>2</P_23>
+			<PMarzy>
+				<P_PMarzyN>1</P_PMarzyN>
+			</PMarzy>
+		</Adnotacje>
+		<RodzajFaktury>VAT</RodzajFaktury>{% for row in rows %}
+		<FaWiersz>
+			<NrWierszaFa>{{ forloop.counter }}</NrWierszaFa>
+			<P_7>{{ row.name }}</P_7>
+			<P_8A>{{ row.unit }}</P_8A>
+			<P_8B>{{ row.quantity }}</P_8B>
+			<P_9A>{{ row.unit_net_price }}</P_9A>
+			<P_11>{{ row.net_value }}</P_11>
+			<P_12>{{ row.vat_rate }}</P_12>
+		</FaWiersz>{% endfor %}
+		<Platnosc>
+			<TerminPlatnosci>
+				<Termin>{{ invoice.due_date|date:"Y-m-d" }}</Termin>
+			</TerminPlatnosci>
+			<FormaPlatnosci>{{ payment_form }}</FormaPlatnosci>{% if bank_account %}
+			<RachunekBankowy>
+				<NrRB>{{ bank_account }}</NrRB>
+			</RachunekBankowy>{% endif %}
+		</Platnosc>
+	</Fa>
+</Faktura>
