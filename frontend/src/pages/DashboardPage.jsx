@@ -27,7 +27,7 @@ const MONTH_NAMES = [
   'Lip', 'Sie', 'Wrz', 'Paź', 'Lis', 'Gru',
 ];
 
-// Klucze zgodne z tax_config.ZUS_SOCIAL_VARIANTS
+// Klucze zgodne z tax_config.ZUS_VARIANTS
 const ZUS_VARIANTS = [
   { id: 'pelny', label: 'Pełny ZUS' },
   { id: 'preferencyjny', label: 'Preferencyjny ZUS' },
@@ -56,6 +56,8 @@ export default function DashboardPage() {
 
   // Pobranie podsumowania rocznego i szacunku podatku; błąd jednego nie blokuje drugiego
   useEffect(() => {
+    // Po zmianie filtrów spóźniona odpowiedź dla poprzedniego wyboru jest ignorowana
+    let stale = false;
     async function loadDashboard() {
       setLoading(true);
       setSummaryError('');
@@ -66,6 +68,7 @@ export default function DashboardPage() {
           `/api/dashboard/tax-estimate/?year=${year}&month=${month}&form=${taxForm}&zus=${zusVariant}`
         ),
       ]);
+      if (stale) return;
       if (sumRes.status === 'fulfilled') setSummary(sumRes.value);
       else setSummaryError(sumRes.reason.message);
       if (taxRes.status === 'fulfilled') setTaxEstimate(taxRes.value);
@@ -73,6 +76,9 @@ export default function DashboardPage() {
       setLoading(false);
     }
     loadDashboard();
+    return () => {
+      stale = true;
+    };
   }, [year, month, taxForm, zusVariant]);
 
   const totals = summary?.totals;
@@ -243,6 +249,13 @@ export default function DashboardPage() {
                   <dt>Stawka</dt>
                   <dd className="font-mono">{(Number(taxEstimate.tax_rate) * 100).toFixed(1)}%</dd>
                 </dl>
+              )}
+
+              {!loading && taxEstimate && Number(taxEstimate.revenue_net) === 0 && (
+                <p className="tax-note">
+                  W tym miesiącu nie ma przychodu, ale składki ZUS są należne za każdy miesiąc
+                  prowadzenia działalności (chyba że jest zawieszona).
+                </p>
               )}
 
               {taxEstimate?.warnings?.length > 0 && (
