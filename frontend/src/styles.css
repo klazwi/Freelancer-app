@@ -365,7 +365,13 @@ input:focus, select:focus {
    Wyskakujący kalendarz jest zawsze jasny, a ikona kalendarza w trybie ciemnym jasna. */
 input[type='date'] {
   color-scheme: light;
+  /* Safari na iPhonie: natywny wygląd pola ignoruje szerokość kolumny i nachodzi na sąsiednie pola */
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  min-height: 2.6rem;
 }
+input[type='date']::-webkit-date-and-time-value { text-align: left; }
 input[type='date']::-webkit-calendar-picker-indicator {
   filter: var(--date-icon-filter);
   opacity: 0.8;
@@ -903,6 +909,8 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 .invoice-table-scroll .invoice-paper-table { margin-bottom: 0; }
 .invoice-paper-summary {
   display: flex;
+  /* Na wąskiej kartce kwota "Do zapłaty" schodzi pod tabelę VAT zamiast być ucięta */
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: 1.5rem;
@@ -910,6 +918,7 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 .invoice-vat-table { width: auto; min-width: 55%; }
 .invoice-total-row td { font-weight: 700; background: #f9fafb; }
 .invoice-to-pay {
+  margin-left: auto;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -921,13 +930,15 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 .invoice-paper-notes { border-top: 1px solid #e5e7eb; padding-top: 0.6rem; color: #4b5563; }
 
 @media (max-width: 1200px) {
-  .invoice-editor { grid-template-columns: 1fr; }
+  /* minmax(0, …): podgląd faktury nie może rozepchnąć kolumny poza ekran telefonu */
+  .invoice-editor { grid-template-columns: minmax(0, 1fr); }
   .invoice-preview-pane { position: static; }
 }
 
 @media (max-width: 900px) {
   .dashboard-grid { grid-template-columns: 1fr; }
-  .item-row { grid-template-columns: 1fr 1fr; }
+  .item-row { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.3fr) minmax(0, 1fr) 42px; }
+  .item-row > :first-child { grid-column: 1 / -1; }
 }
 
 @media (max-width: 768px) {
@@ -955,6 +966,11 @@ input[type='date']::-webkit-calendar-picker-indicator:hover {
 @media (max-width: 480px) {
   .sidebar-nav .nav-item { flex-direction: column; gap: 0.2rem; font-size: 0.72rem; padding: 0.45rem 0.2rem; }
   .sidebar-logout { padding: 0.55rem 0.6rem; }
+  .item-row input, .item-row select { padding-inline: 0.55rem; }
+  .invoice-paper { padding: 1.1rem; }
+  .invoice-paper-parties { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .invoice-vat-table { display: block; max-width: 100%; overflow-x: auto; font-size: 0.7rem; }
+  .invoice-vat-table th, .invoice-vat-table td { padding: 0.3rem; }
 }
 
 /* Pole wyboru (np. "Rok" w panelu) w etykiecie obok tekstu – nie ściska się do kilku znaków */
