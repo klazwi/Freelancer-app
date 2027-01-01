@@ -567,14 +567,17 @@ class DashboardSummaryTests(ReportingTestCase):
         self.assertEqual(self.client_a.get("/api/dashboard/summary/?year=1999").status_code, 400)
 
 
-EMPTY_TAX_CONFIG = dict(
-    ZUS_SOCIAL_MONTHLY=None, HEALTH_MIN_MONTHLY_LINIOWY=None,
-    HEALTH_DEDUCTION_LIMIT_LINIOWY_YEARLY=None, RYCZALT_AVERAGE_WAGE=None,
-    PIT_LINIOWY_RATE=Decimal("0.19"), RYCZALT_RATE=Decimal("0.12"), TAX_CONFIG_YEAR=2026,
-)
+def tax_years(**params):
+    """Podmienia TAX_YEARS na sam rok 2026; niepodane parametry są nieskonfigurowane (None)."""
+    empty = dict.fromkeys(tax_config.TAX_YEARS[2026])
+    return mock.patch.object(tax_config, "TAX_YEARS", {2026: {**empty, **params}})
+
+
+EMPTY_TAX_CONFIG = {}
 FULL_TAX_CONFIG = dict(
-    EMPTY_TAX_CONFIG, ZUS_SOCIAL_MONTHLY=Decimal("100.00"), HEALTH_MIN_MONTHLY_LINIOWY=Decimal("400.00"),
-    HEALTH_DEDUCTION_LIMIT_LINIOWY_YEARLY=Decimal("12000.00"), RYCZALT_AVERAGE_WAGE=Decimal("8000.00"),
+    zus_social=dict.fromkeys(tax_config.ZUS_VARIANTS, Decimal("100.00")),
+    health_min_liniowy=Decimal("400.00"), health_min_liniowy_january=Decimal("400.00"),
+    health_deduction_limit_liniowy=Decimal("12000.00"), ryczalt_average_wage=Decimal("8000.00"),
 )
 
 
@@ -584,7 +587,7 @@ class TaxEstimateApiTests(ReportingTestCase):
         self.assertEqual(res.status_code, 200, res.data)
         return res.data
 
-    @mock.patch.multiple(tax_config, **EMPTY_TAX_CONFIG)
+    @tax_years(**EMPTY_TAX_CONFIG)
     def test_liniowy_with_missing_config_warns_instead_of_guessing(self):
         data = self.get("?year=2026&month=1&form=liniowy")
         self.assertEqual(
@@ -594,7 +597,7 @@ class TaxEstimateApiTests(ReportingTestCase):
         )
         self.assertEqual(len(data["warnings"]), 3)
 
-    @mock.patch.multiple(tax_config, **FULL_TAX_CONFIG)
+    @tax_years(**FULL_TAX_CONFIG)
     def test_liniowy_with_full_config(self):
         data = self.get("?year=2026&month=1&form=liniowy")
         # dochód 1000-300-100=600; zdrowotna max(29.40, 400)=400; odliczenie min(400, 12000/12)=400
@@ -604,7 +607,7 @@ class TaxEstimateApiTests(ReportingTestCase):
             ("600.00", "400.00", "400.00", "200.00", "38.00", "538.00", []),
         )
 
-    @mock.patch.multiple(tax_config, **FULL_TAX_CONFIG)
+    @tax_years(**FULL_TAX_CONFIG)
     def test_ryczalt_with_full_config(self):
         data = self.get("?year=2026&month=1&form=ryczalt")
         # zdrowotna 8000×0.6×9%=432; odliczenie 50%=216; podstawa 1000-100-216=684; podatek 12% → 82
@@ -614,13 +617,13 @@ class TaxEstimateApiTests(ReportingTestCase):
             (None, "432.00", "216.00", "684.00", "0.1200", "82.00", "614.00"),
         )
 
-    @mock.patch.multiple(tax_config, **EMPTY_TAX_CONFIG)
+    @tax_years(**EMPTY_TAX_CONFIG)
     def test_ryczalt_without_average_wage_returns_null_health(self):
         data = self.get("?year=2026&month=2&form=ryczalt")
         self.assertIsNone(data["health_contribution"])
         self.assertEqual((data["revenue_net"], data["tax_base"], data["tax"]), ("500.00", "500.00", "60.00"))
 
-    @mock.patch.multiple(tax_config, **EMPTY_TAX_CONFIG)
+    @tax_years(**EMPTY_TAX_CONFIG)
     def test_month_without_data_and_draft_ignored(self):
         data = self.get("?year=2026&month=3&form=liniowy")
         self.assertEqual((data["revenue_net"], data["tax"]), ("0.00", "0.00"))
@@ -631,31 +634,71 @@ class TaxEstimateApiTests(ReportingTestCase):
 
 
 class TaxServiceTests(TestCase):
-    @mock.patch.multiple(tax_config, **EMPTY_TAX_CONFIG)
+    @tax_years(**EMPTY_TAX_CONFIG)
     def test_base_and_tax_round_half_up_to_full_zloty(self):
-        r = estimate_tax("liniowy", Decimal("50.00"), Decimal("0.00"), Decimal("50.00"), 2026)
+        r = estimate_tax("liniowy", Decimal("50.00"), Decimal("0.00"), Decimal("50.00"), 2026, 3)
         self.assertEqual((r["tax_base"], r["tax"]), (Decimal("50"), Decimal("10")))  # 9.50 → 10
-        r = estimate_tax("liniowy", Decimal("100.50"), Decimal("0.00"), Decimal("100.50"), 2026)
+        r = estimate_tax("liniowy", Decimal("100.50"), Decimal("0.00"), Decimal("100.50"), 2026, 3)
         self.assertEqual((r["tax_base"], r["tax"]), (Decimal("101"), Decimal("19")))  # 19.19 → 19
 
-    @mock.patch.multiple(tax_config, **FULL_TAX_CONFIG)
+    @tax_years(**FULL_TAX_CONFIG)
     def test_ryczalt_health_tier_follows_year_to_date_revenue(self):
         cases = {"60000.00": "432.00", "60000.01": "720.00", "300000.00": "720.00", "300000.01": "1296.00"}
         for ytd, health in cases.items():
-            r = estimate_tax("ryczalt", Decimal("1000.00"), Decimal("0.00"), Decimal(ytd), 2026)
+            r = estimate_tax("ryczalt", Decimal("1000.00"), Decimal("0.00"), Decimal(ytd), 2026, 3)
             self.assertEqual(r["health_contribution"], Decimal(health), ytd)
 
-    @mock.patch.multiple(tax_config, **EMPTY_TAX_CONFIG)
+    @tax_years(**EMPTY_TAX_CONFIG)
     def test_warns_when_config_year_differs(self):
-        r = estimate_tax("liniowy", Decimal("0"), Decimal("0"), Decimal("0"), 2025)
+        r = estimate_tax("liniowy", Decimal("0"), Decimal("0"), Decimal("0"), 2025, 3)
         self.assertTrue(any("2026" in w for w in r["warnings"]))
+
+
+class TaxYearParamsTests(TestCase):
+    def estimate(self, form, year, month, zus=None, revenue="0"):
+        return estimate_tax(form, Decimal(revenue), Decimal("0"), Decimal(revenue), year, month, zus)
+
+    def test_every_year_defines_all_params_and_variants(self):
+        for year, params in tax_config.TAX_YEARS.items():
+            self.assertEqual(params.keys(), tax_config.TAX_YEARS[2026].keys(), year)
+            self.assertEqual(tuple(params["zus_social"]), tax_config.ZUS_VARIANTS, year)
+
+    def test_contributions_are_due_without_revenue(self):
+        cases = {
+            (2026, 2, "pelny"): ("1926.76", "432.54"), (2027, 2, "pelny"): ("2052.15", "445.50"),
+            (2027, 2, "preferencyjny"): ("469.85", "445.50"), (2027, 2, "ulga_na_start"): ("0.00", "445.50"),
+        }
+        for (year, month, zus), (social, health) in cases.items():
+            r = self.estimate("liniowy", year, month, zus)
+            self.assertEqual((r["social_contributions"], r["health_contribution"], r["tax"], r["warnings"]),
+                             (Decimal(social), Decimal(health), Decimal("0"), []), (year, zus))
+
+    def test_january_keeps_previous_contribution_year_minimum(self):
+        for year, health in ((2026, "314.96"), (2027, "432.54")):
+            self.assertEqual(self.estimate("liniowy", year, 1)["health_contribution"], Decimal(health))
+
+    def test_ryczalt_falls_back_to_previous_year_wage_with_warning(self):
+        years = {y: dict(p) for y, p in tax_config.TAX_YEARS.items()}
+        years[2027]["ryczalt_average_wage"] = None
+        with mock.patch.object(tax_config, "TAX_YEARS", years):
+            r = self.estimate("ryczalt", 2027, 1)
+        self.assertEqual(r["health_contribution"], Decimal("498.35"))
+        self.assertEqual(len(r["warnings"]), 1)
+        self.assertIn("tymczasowo", r["warnings"][0])
+
+    def test_unconfigured_year_uses_nearest_with_warning(self):
+        for year, used in ((min(tax_config.TAX_YEARS) - 1, min(tax_config.TAX_YEARS)),
+                           (max(tax_config.TAX_YEARS) + 1, max(tax_config.TAX_YEARS))):
+            r = self.estimate("liniowy", year, 2)
+            self.assertEqual(r["config_year"], used)
+            self.assertIn(str(used), r["warnings"][0])
 
 
 class TaxZusVariantTests(TestCase):
     def test_explicit_variant_overrides_default_amount(self):
-        default = estimate_tax("liniowy", Decimal("10000"), Decimal("0"), Decimal("10000"), 2026)
-        start = estimate_tax("liniowy", Decimal("10000"), Decimal("0"), Decimal("10000"), 2026, "ulga_na_start")
-        self.assertEqual(default["social_contributions"], tax_config.ZUS_SOCIAL_VARIANTS["pelny"])
+        default = estimate_tax("liniowy", Decimal("10000"), Decimal("0"), Decimal("10000"), 2026, 3)
+        start = estimate_tax("liniowy", Decimal("10000"), Decimal("0"), Decimal("10000"), 2026, 3, "ulga_na_start")
+        self.assertEqual(default["social_contributions"], tax_config.TAX_YEARS[2026]["zus_social"]["pelny"])
         self.assertEqual(start["social_contributions"], Decimal("0.00"))
         self.assertEqual(start["income"], Decimal("10000"))
 

@@ -14,32 +14,36 @@ def _round_gr(value):
     return value.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def _social(warnings, zus=None):
-    # Jawnie wybrany wariant ZUS ma pierwszeństwo przed kwotą domyślną
-    if zus is not None:
-        return tax_config.ZUS_SOCIAL_VARIANTS[zus]
-    if tax_config.ZUS_SOCIAL_MONTHLY is None:
-        warnings.append("Brak kwoty składek społecznych ZUS (TODO w tax_config.py) – przyjęto 0 zł.")
+def _config_year(year):
+    """Rok z TAX_YEARS najbliższy żądanemu (dokładny, jeśli jest skonfigurowany)."""
+    return min(tax_config.TAX_YEARS, key=lambda y: abs(y - year))
+
+
+def _social(params, warnings, zus=None):
+    social = params["zus_social"]
+    if social is None:
+        warnings.append("Brak kwoty składek społecznych ZUS – przyjęto 0 zł.")
         return ZERO
-    return tax_config.ZUS_SOCIAL_MONTHLY
+    return social[zus or tax_config.ZUS_DEFAULT_VARIANT]
 
 
-def _estimate_liniowy(revenue, costs, warnings, zus=None):
-    social = _social(warnings, zus)
+def _estimate_liniowy(params, revenue, costs, month, warnings, zus=None):
+    social = _social(params, warnings, zus)
     income = max(ZERO, revenue - costs - social)
 
     health = _round_gr(income * tax_config.HEALTH_RATE_LINIOWY)
-    if tax_config.HEALTH_MIN_MONTHLY_LINIOWY is None:
-        warnings.append("Brak minimalnej składki zdrowotnej (TODO w tax_config.py) – liczono samo 4,9% dochodu.")
+    health_min = params["health_min_liniowy_january" if month == 1 else "health_min_liniowy"]
+    if health_min is None:
+        warnings.append("Brak minimalnej składki zdrowotnej – liczono samo 4,9% dochodu.")
     else:
-        health = max(health, tax_config.HEALTH_MIN_MONTHLY_LINIOWY)
+        health = max(health, health_min)
 
-    if tax_config.HEALTH_DEDUCTION_LIMIT_LINIOWY_YEARLY is None:
-        warnings.append("Brak limitu odliczenia składki zdrowotnej (TODO w tax_config.py) – pominięto odliczenie.")
+    yearly_limit = params["health_deduction_limit_liniowy"]
+    if yearly_limit is None:
+        warnings.append("Brak limitu odliczenia składki zdrowotnej – pominięto odliczenie.")
         health_deduction = ZERO
     else:
-        monthly_limit = _round_gr(tax_config.HEALTH_DEDUCTION_LIMIT_LINIOWY_YEARLY / 12)
-        health_deduction = min(health, monthly_limit)
+        health_deduction = min(health, _round_gr(yearly_limit / 12))
 
     tax_base = _round_zl(max(ZERO, income - health_deduction))
     return {
@@ -53,23 +57,31 @@ def _estimate_liniowy(revenue, costs, warnings, zus=None):
     }
 
 
-def _ryczalt_health(ytd_revenue, warnings):
-    if tax_config.RYCZALT_AVERAGE_WAGE is None:
+def _ryczalt_health(config_year, ytd_revenue, warnings):
+    wage = tax_config.TAX_YEARS[config_year]["ryczalt_average_wage"]
+    if wage is None:
+        # GUS ogłasza wskaźnik dopiero w styczniu – do tego czasu kwota z poprzedniego roku
+        wage = tax_config.TAX_YEARS.get(config_year - 1, {}).get("ryczalt_average_wage")
+        if wage is None:
+            warnings.append(
+                "Brak przeciętnego wynagrodzenia dla składki zdrowotnej na ryczałcie "
+                "– składka nie została policzona."
+            )
+            return None
         warnings.append(
-            "Brak przeciętnego wynagrodzenia dla składki zdrowotnej na ryczałcie (TODO w tax_config.py) "
-            "– składka nie została policzona."
+            f"Składka zdrowotna na ryczałcie jest tymczasowo liczona według kwot z {config_year - 1} r. "
+            f"– wskaźnik na {config_year} r. GUS ogłasza w drugiej połowie stycznia."
         )
-        return None
     for limit, multiplier in tax_config.RYCZALT_HEALTH_THRESHOLDS:
         if limit is None or ytd_revenue <= limit:
             return _round_gr(
-                tax_config.RYCZALT_AVERAGE_WAGE * multiplier * tax_config.HEALTH_RATE_RYCZALT
+                wage * multiplier * tax_config.HEALTH_RATE_RYCZALT
             )
 
 
-def _estimate_ryczalt(revenue, ytd_revenue, warnings, zus=None):
-    social = _social(warnings, zus)
-    health = _ryczalt_health(ytd_revenue, warnings)
+def _estimate_ryczalt(config_year, revenue, ytd_revenue, warnings, zus=None):
+    social = _social(tax_config.TAX_YEARS[config_year], warnings, zus)
+    health = _ryczalt_health(config_year, ytd_revenue, warnings)
     health_deduction = (
         _round_gr(health * tax_config.RYCZALT_HEALTH_DEDUCTION_SHARE) if health is not None else ZERO
     )
@@ -85,30 +97,30 @@ def _estimate_ryczalt(revenue, ytd_revenue, warnings, zus=None):
     }
 
 
-def estimate_tax(form, revenue, costs, ytd_revenue, year, zus=None):
+def estimate_tax(form, revenue, costs, ytd_revenue, year, month, zus=None):
     """
     Uproszczony miesięczny szacunek podatku i składek.
     revenue/costs – netto za miesiąc; ytd_revenue – przychód od początku roku (próg zdrowotnej na ryczałcie).
-    zus – klucz z tax_config.ZUS_SOCIAL_VARIANTS (None = kwota domyślna ZUS_SOCIAL_MONTHLY).
+    zus – jeden z tax_config.ZUS_VARIANTS (None = ZUS_DEFAULT_VARIANT).
+    Składki są należne za każdy miesiąc prowadzenia działalności, także bez przychodu.
     Nie uwzględnia m.in. metody narastającej zaliczek, strat z lat ubiegłych ani ulg.
     """
     warnings = []
-    if year != tax_config.TAX_CONFIG_YEAR:
-        warnings.append(
-            f"Parametry w tax_config.py dotyczą roku {tax_config.TAX_CONFIG_YEAR}, a nie {year}."
-        )
+    config_year = _config_year(year)
+    if config_year != year:
+        warnings.append(f"Brak stawek na {year} r. – szacunek policzono według stawek z {config_year} r.")
 
     if form == "liniowy":
-        result = _estimate_liniowy(revenue, costs, warnings, zus)
+        result = _estimate_liniowy(tax_config.TAX_YEARS[config_year], revenue, costs, month, warnings, zus)
     else:
-        result = _estimate_ryczalt(revenue, ytd_revenue, warnings, zus)
+        result = _estimate_ryczalt(config_year, revenue, ytd_revenue, warnings, zus)
 
     burden = result["tax"] + result["social_contributions"] + (result["health_contribution"] or ZERO)
     result.update(
         revenue_net=revenue,
         costs_net=costs,
         total_burden=burden,
-        config_year=tax_config.TAX_CONFIG_YEAR,
+        config_year=config_year,
         warnings=warnings,
     )
     return result

@@ -259,7 +259,7 @@ class TaxEstimateQuerySerializer(YearQuerySerializer):
         choices=["liniowy", "ryczalt"], help_text="Forma opodatkowania."
     )
     zus = serializers.ChoiceField(
-        choices=list(tax_config.ZUS_SOCIAL_VARIANTS), required=False,
+        choices=tax_config.ZUS_VARIANTS, required=False,
         help_text="Wariant składek społecznych ZUS (domyślnie pełny ZUS).",
     )
 

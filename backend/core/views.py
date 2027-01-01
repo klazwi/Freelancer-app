@@ -362,6 +362,6 @@ class TaxEstimateView(APIView):
             user=request.user, expense_date__year=year, expense_date__month=month
         ).aggregate(v=money_sum("net_amount"))["v"]
 
-        result = estimate_tax(form, revenue, costs, ytd_revenue, year, zus)
+        result = estimate_tax(form, revenue, costs, ytd_revenue, year, month, zus)
         result.update(year=year, month=month, form=form)
         return Response(TaxEstimateSerializer(result).data)
