@@ -36,6 +36,8 @@ services:
     environment:
       DEBUG: "False"
       BEHIND_HTTPS_PROXY: "True"
+      # Liczniki limitów zapytań wspólne dla obu workerów gunicorna
+      DJANGO_CACHE_DIR: /tmp/django-cache
     # Migracje i pliki statyczne przy starcie, potem serwer produkcyjny
     command: >
       sh -c "python manage.py migrate --noinput &&
@@ -58,6 +60,10 @@ services:
   caddy:
     image: caddy:2
     restart: unless-stopped
+    # Zwiększ przy każdej zmianie Caddyfile: `up -d` odtwarza kontener tylko po zmianie
+    # konfiguracji usługi, a sam plik zamontowany z dysku za nią nie uchodzi
+    labels:
+      caddyfile.revision: "2"
     environment:
       DOMAIN: ${DOMAIN}
     ports:

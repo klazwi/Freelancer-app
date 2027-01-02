@@ -10,7 +10,7 @@ from rest_framework import generics, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
+from rest_framework.throttling import ScopedRateThrottle, UserRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView
 
@@ -33,6 +33,7 @@ from .serializers import (
     YearQuerySerializer,
 )
 from .tax_service import estimate_tax
+from .throttling import GusThrottle, KsefThrottle, PdfThrottle
 
 ZERO = Decimal("0.00")
 # Faktury liczone jako przychód (szkice pomijane)
@@ -57,6 +58,9 @@ class RegisterView(generics.CreateAPIView):
     permission_classes = [permissions.AllowAny]
     # Bez uwierzytelniania: wygasły token w nagłówku nie blokuje rejestracji
     authentication_classes = []
+    # Ochrona przed masowym zakładaniem kont
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "register"
 
 
 class SellerProfileView(APIView):
@@ -94,7 +98,8 @@ class ContractorViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
 
-    @action(detail=False, methods=["get"], url_path="gus-lookup")
+    @action(detail=False, methods=["get"], url_path="gus-lookup",
+            throttle_classes=[UserRateThrottle, GusThrottle])
     def gus_lookup(self, request):
         nip = request.query_params.get("nip", "")
         try:
@@ -183,7 +188,7 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         ),
         responses={(200, "application/pdf"): OpenApiTypes.BINARY},
     )
-    @action(detail=True, methods=["get"])
+    @action(detail=True, methods=["get"], throttle_classes=[UserRateThrottle, PdfThrottle])
     def pdf(self, request, pk=None):
         invoice = self.get_object()
         try:
@@ -206,7 +211,8 @@ class InvoiceViewSet(viewsets.ModelViewSet):
         responses={200: InvoiceSerializer, 400: OpenApiTypes.OBJECT, 502: OpenApiTypes.OBJECT,
                    503: OpenApiTypes.OBJECT},
     )
-    @action(detail=True, methods=["post"], url_path="send-ksef")
+    @action(detail=True, methods=["post"], url_path="send-ksef",
+            throttle_classes=[UserRateThrottle, KsefThrottle])
     def send_ksef(self, request, pk=None):
         invoice = self.get_object()
         try:

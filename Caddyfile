@@ -2,6 +2,17 @@
 {$DOMAIN} {
 	encode gzip
 
+	# Nagłówki bezpieczeństwa dla wszystkich odpowiedzi; defer – nadpisują te z backendu zamiast dublować
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+		defer
+	}
+
 	# API i panel admina -> Django (gunicorn)
 	handle /api/* {
 		reverse_proxy backend:8000
@@ -18,6 +29,9 @@
 
 	# Reszta -> frontend (React, nginx)
 	handle {
+		# CSP tylko dla aplikacji React: skrypty i zapytania wyłącznie z własnej domeny.
+		# Style inline są potrzebne wykresom (Recharts); Swagger (/api/docs) ładuje skrypty z CDN.
+		header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 		reverse_proxy frontend:80
 	}
 }
