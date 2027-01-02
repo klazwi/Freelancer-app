@@ -19,9 +19,12 @@ from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
 
+from core.throttling import admin_login
 from core.views import LoginView, RegisterView
 
 urlpatterns = [
+    # Przed admin.site.urls: logowanie do panelu z limitem prób
+    path('admin/login/', admin_login),
     path('admin/', admin.site.urls),
     path('api/auth/register/', RegisterView.as_view(), name='register'),
     path('api/auth/token/', LoginView.as_view(), name='token_obtain_pair'),

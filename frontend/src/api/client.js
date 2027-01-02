@@ -14,6 +14,9 @@ export async function login(username, password) {
   if (res.status === 401) {
     throw new Error('Nieprawidłowy login lub hasło');
   }
+  if (res.status === 429) {
+    throw new Error('Zbyt wiele prób logowania. Spróbuj ponownie za minutę.');
+  }
   if (!res.ok) {
     throw new Error(`Błąd serwera (${res.status})`);
   }

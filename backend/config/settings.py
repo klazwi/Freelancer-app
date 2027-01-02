@@ -193,9 +193,38 @@ REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
     'PAGE_SIZE': 20,
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
-    # Limit prób logowania na adres IP (LoginView, throttle_scope = 'login')
-    'DEFAULT_THROTTLE_RATES': {'login': '10/min'},
+    # Limity zapytań: ogólne dla wszystkich endpointów (anon – na adres IP, user – na konto)
+    # oraz ostrzejsze dla kosztownych lub wrażliwych (core/throttling.py, core/views.py)
+    'DEFAULT_THROTTLE_CLASSES': (
+        'rest_framework.throttling.AnonRateThrottle',
+        'rest_framework.throttling.UserRateThrottle',
+    ),
+    'DEFAULT_THROTTLE_RATES': {
+        'anon': '60/min',
+        'user': '300/min',
+        'login': '10/min',
+        'admin_login': '10/min',
+        'register': '20/hour',
+        'pdf': '20/min',
+        'gus': '30/min',
+        'ksef': '10/min',
+    },
 }
+
+
+# Cache (liczniki limitów zapytań)
+
+# Domyślnie pamięć procesu. W produkcji katalog wspólny dla workerów gunicorna –
+# inaczej każdy worker liczy osobno i limity są wielokrotnie wyższe.
+_cache_dir = os.environ.get('DJANGO_CACHE_DIR')
+if _cache_dir:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.filebased.FileBasedCache',
+            'LOCATION': _cache_dir,
+            'OPTIONS': {'MAX_ENTRIES': 10000},
+        }
+    }
 
 
 # Simple JWT
@@ -240,3 +269,5 @@ if os.environ.get('BEHIND_HTTPS_PROXY', 'False').lower() in ('1', 'true', 'yes')
     ]
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+    # Adres klienta do limitów to ostatni wpis X-Forwarded-For, dopisany przez Caddy
+    REST_FRAMEWORK['NUM_PROXIES'] = 1

@@ -31,6 +31,7 @@ wydatków oraz pulpit z podsumowaniem przychodów i szacunkiem podatku i składk
 backend/                  Django (projekt `config`, aplikacja `core`)
 frontend/                 React + Vite, Dockerfile produkcyjny z nginx
 scripts/deploy.sh         aktualizacja aplikacji na serwerze
+scripts/backup_db.sh      kopia zapasowa bazy na serwerze
 docker-compose.yml        środowisko deweloperskie
 docker-compose.prod.yml   nakładka: produkcyjny build frontendu lokalnie
 docker-compose.azure.yml  wdrożenie produkcyjne (VM w Azure)
@@ -116,3 +117,34 @@ push do main ──> GitHub Actions ──> obrazy w GHCR ──> VM: scripts/de
 
 phpMyAdmin jest w produkcji domyślnie wyłączony; po włączeniu (`--profile tools`) nasłuchuje tylko na
 localhost VM i jest dostępny przez tunel SSH (`ssh -L 5050:localhost:5050 ...`).
+
+### Kopie zapasowe bazy
+
+```bash
+./scripts/backup_db.sh    # zapisuje ~/backups/freelancer-<data>.sql.gz, trzyma 14 dni
+```
+
+Codziennie o 3:00 – wpis w `crontab -e` na VM (ścieżka do klonu repozytorium):
+
+```
+0 3 * * * $HOME/app/scripts/backup_db.sh >> $HOME/backup.log 2>&1
+```
+
+Kopia na tej samej maszynie nie chroni przed utratą VM, więc regularnie pobieraj ją na inny dysk
+(`scp <użytkownik>@<domena>:backups/<plik> .`). Plik zawiera dane osobowe.
+
+Odtworzenie **nadpisuje obecne dane**; najpierw zrób świeżą kopię i zatrzymaj backend:
+
+```bash
+docker compose -f docker-compose.azure.yml stop backend
+gzip -dc ~/backups/<plik> | docker compose -f docker-compose.azure.yml exec -T db \
+  sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot "$MYSQL_DATABASE"'
+docker compose -f docker-compose.azure.yml start backend
+```
+
+### Limity zapytań i nagłówki bezpieczeństwa
+
+Limity są w `REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']` (`backend/config/settings.py`): ogólne na konto
+i adres IP oraz ostrzejsze dla logowania, rejestracji, PDF, GUS i KSeF. Przekroczenie zwraca HTTP 429.
+Nagłówki (HSTS, CSP i inne) ustawia `Caddyfile`; po jego zmianie zwiększ `caddyfile.revision`
+w `docker-compose.azure.yml`, żeby wdrożenie odtworzyło kontener.

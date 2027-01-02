@@ -793,6 +793,40 @@ class AuthSecurityTests(TestCase):
         self.assertEqual(res.status_code, 429)
         self.assertIn("Retry-After", res)
 
+    def assert_throttled_after(self, limit, call, ok):
+        for _ in range(limit):
+            self.assertIn(call().status_code, ok)
+        res = call()
+        self.assertEqual(res.status_code, 429)
+        self.assertIn("Retry-After", res)
+
+    def test_admin_login_is_throttled(self):
+        client = APIClient()
+        self.assert_throttled_after(
+            10, lambda: client.post("/admin/login/", {"username": "auth", "password": "zle"}), ok=(200,))
+        # Limit dotyczy prób logowania, a nie wyświetlenia formularza
+        self.assertEqual(client.get("/admin/login/").status_code, 200)
+
+    def test_registration_is_throttled(self):
+        self.assert_throttled_after(
+            20, lambda: APIClient().post("/api/auth/register/", {}, format="json"), ok=(400,))
+
+    def test_expensive_actions_are_throttled_per_user(self):
+        user = User.objects.get(username="auth")
+        client, other = APIClient(), APIClient()
+        client.force_authenticate(user)
+        other.force_authenticate(User.objects.create_user("drugi"))
+        url = "/api/invoices/999999/pdf/"
+        self.assert_throttled_after(20, lambda: client.get(url), ok=(404,))
+        # Zablokowany PDF nie blokuje reszty aplikacji ani innych kont
+        self.assertEqual(client.get("/api/invoices/").status_code, 200)
+        self.assertEqual(other.get(url).status_code, 404)
+
+    def test_every_endpoint_has_general_user_limit(self):
+        client = APIClient()
+        client.force_authenticate(User.objects.get(username="auth"))
+        self.assert_throttled_after(300, lambda: client.get("/api/contractors/"), ok=(200,))
+
     def test_logout_blacklists_refresh_token(self):
         refresh = self.login().data["refresh"]
         client = APIClient()
